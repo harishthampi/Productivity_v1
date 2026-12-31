@@ -8,6 +8,9 @@ Source of truth: [`supabase/migrations/`](../supabase/migrations/). Tests: `npm 
 - Offline-queued writes to `task_attempt_logs` carry a client UUID `idempotency_key` (unique). Insert with `on conflict (idempotency_key) do nothing`.
 - `public.users` rows are created by a trigger on `auth.users` insert, and clients never insert them.
 
+- `tasks.updated_at` is the client's edit time, and the newest edit wins. A trigger (`tasks_sync_rules`) caps it at the server's clock, ignores older edits that arrive late, and ignores any change to a deleted task.
+- Clients delete a task by setting `tasks.deleted_at`. The trigger then blanks the title and notes and deletes the task's logs. The emptied row stays so other devices learn about the deletion. Account deletion removes these rows too.
+
 ## Tables
 | Table | Notes |
 | --- | --- |
@@ -28,6 +31,8 @@ Source of truth: [`supabase/migrations/`](../supabase/migrations/). Tests: `npm 
 - **anon:** no table access at all.
 
 ## RPCs (callable by `anon` and `authenticated`)
+Invite tokens work until 24 hours after `events.scheduled_at` (`invite_link_open`). After that, these functions and `claim_invite` treat the token as unknown. Moving the event reopens it.
+
 - `get_invite_by_token(p_token)` returns `title, scheduled_at, event_timezone, location_text, owner_display_name, event_status, rsvp_status, proposed_times`. An unknown token or a `bench` token returns no row, which the client turns into a 404.
 - `respond_to_invite(p_token, p_status, p_proposed_times default '{}')`. `p_status` must be `accepted`, `declined` or `time_change_requested` (the last needs 1–2 times). Works only on `active` events. Raises `P0002` when the invite is not found. Setting the same status twice is harmless. Accepting fails with `event is full` once `max_spots` people have accepted. The event row is locked during the check, so two people can't both take the last spot.
 

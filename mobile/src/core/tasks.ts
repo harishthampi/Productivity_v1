@@ -20,6 +20,7 @@ export type Task = {
   parent_task_id: string | null;
   completed_at: string | null;
   created_at: string;
+  updated_at: string; // last edit; the newest one wins when two devices changed the same task
 };
 
 export type AttemptLog = {
@@ -49,6 +50,9 @@ export const CHECKIN_GRACE_MINS = 60;
 const MIN = 60_000;
 const ms = (iso: string) => Date.parse(iso);
 const addMins = (iso: string, mins: number) => new Date(ms(iso) + mins * MIN).toISOString();
+/** Edit time for the next version of a task: always later than the version it replaces, even with a slow clock. */
+const stamp = (task: Task, now: Date) =>
+  new Date(Math.max(now.getTime(), ms(task.updated_at) + 1)).toISOString();
 const TERMINAL: TaskStatus[] = ['completed', 'failed', 'cancelled'];
 
 export const isTerminal = (t: Task) => TERMINAL.includes(t.status);
@@ -83,10 +87,11 @@ export function createTask(input: TaskInput, id: string, now: Date): Task {
     parent_task_id: null,
     completed_at: null,
     created_at: now.toISOString(),
+    updated_at: now.toISOString(),
   };
 }
 
-export function editTask(task: Task, input: TaskInput): Task {
+export function editTask(task: Task, input: TaskInput, now = new Date()): Task {
   if (isTerminal(task)) throw new Error('Finished tasks cannot be edited');
   validate(input);
   const scheduled_at = input.scheduled_at.toISOString();
@@ -100,6 +105,7 @@ export function editTask(task: Task, input: TaskInput): Task {
     scheduled_at,
     checkin_delay_mins: delay,
     checkin_due_at: dueFor(scheduled_at, delay),
+    updated_at: stamp(task, now),
   };
 }
 
@@ -117,12 +123,14 @@ export const isExpired = (task: Task, now: Date) =>
   task.checkin_due_at != null &&
   now.getTime() > ms(task.checkin_due_at) + CHECKIN_GRACE_MINS * MIN;
 
+/** `auto`: the app is closing an unanswered check-in, so it must lose to a real answer given on another device. */
 export function resolveCheckin(
   task: Task,
   action: CheckinAction,
   now: Date,
   idempotencyKey: string,
   retryAt?: Date,
+  auto = false,
 ): { task: Task; log: AttemptLog } {
   if (isTerminal(task)) throw new Error('Task is already resolved');
   const nowIso = now.toISOString();
@@ -154,6 +162,7 @@ export function resolveCheckin(
 
   const prompted =
     task.checkin_due_at && ms(task.checkin_due_at) <= now.getTime() ? task.checkin_due_at : null;
+  next.updated_at = auto ? stamp(task, new Date(0)) : stamp(task, now);
   return {
     task: next,
     log: {
@@ -259,15 +268,40 @@ export function rekeyLocalData(tasks: Task[], logs: AttemptLog[], uuid: () => st
   };
 }
 
-/** Adds server rows the device doesn't have yet (e.g. signing in on a new phone). Local copies win. */
+export type ServerData = { tasks: Task[]; logs: AttemptLog[]; deletedIds: string[] };
+
+/** Two devices can both answer the same attempt offline. Count it once: a real answer beats a miss, then the latest. */
+function oneLogPerAttempt(logs: AttemptLog[]) {
+  const best = new Map<string, AttemptLog>();
+  const rank = (l: AttemptLog) =>
+    `${l.outcome === 'failed_missed' ? 0 : 1}|${l.resolved_at}|${l.idempotency_key}`;
+  for (const l of logs) {
+    const k = `${l.task_id}:${l.attempt_number}`;
+    const cur = best.get(k);
+    if (!cur || rank(l) > rank(cur)) best.set(k, l);
+  }
+  return [...best.values()];
+}
+
+/**
+ * Applies a full download. The server's copy wins unless this device has an unsent change to that task. Tasks are only
+ * removed when the server says they were deleted, never because they are missing from the download.
+ */
 export function mergeServerData(
   local: { tasks: Task[]; logs: AttemptLog[] },
-  server: { tasks: Task[]; logs: AttemptLog[] },
+  server: ServerData,
+  unsent: Set<string>,
 ) {
-  const taskIds = new Set(local.tasks.map((t) => t.id));
-  const logKeys = new Set(local.logs.map((l) => l.idempotency_key));
-  return {
-    tasks: [...local.tasks, ...server.tasks.filter((t) => !taskIds.has(t.id))],
-    logs: [...local.logs, ...server.logs.filter((l) => !logKeys.has(l.idempotency_key))],
-  };
+  const deleted = new Set(server.deletedIds);
+  const incoming = new Map(server.tasks.map((t) => [t.id, t]));
+  const known = new Set(local.tasks.map((t) => t.id));
+  const tasks = [
+    ...local.tasks
+      .filter((t) => !deleted.has(t.id))
+      .map((t) => (unsent.has(t.id) ? t : (incoming.get(t.id) ?? t))),
+    ...server.tasks.filter((t) => !known.has(t.id) && !unsent.has(t.id)), // unsent + unknown = deleted here
+  ];
+  const ids = new Set(tasks.map((t) => t.id));
+  const logs = oneLogPerAttempt([...local.logs, ...server.logs].filter((l) => ids.has(l.task_id)));
+  return { tasks, logs };
 }

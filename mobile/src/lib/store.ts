@@ -17,7 +17,7 @@ import {
 } from '../core/tasks';
 import { enqueue, flush, type Mutation } from '../core/queue';
 import { cancelTaskAlerts, scheduleSnoozeAlert, scheduleTaskAlerts } from './notifications';
-import { send } from './sync';
+import { pull, send, supabase } from './sync';
 
 type Settings = { defaultCheckinDelay: number | null; onboarded?: boolean };
 // snoozes: taskId → ISO time the check-in card reappears. Local-only, never synced.
@@ -41,7 +41,12 @@ function load(): State {
   const raw = globalThis.localStorage.getItem(KEY);
   if (!raw) return EMPTY;
   try {
-    return { ...EMPTY, ...JSON.parse(raw) };
+    const saved: State = { ...EMPTY, ...JSON.parse(raw) };
+    // Tasks saved before two-way sync have no edit time.
+    return {
+      ...saved,
+      tasks: saved.tasks.map((t) => ({ ...t, updated_at: t.updated_at ?? t.created_at })),
+    };
   } catch {
     globalThis.localStorage.setItem(`${KEY}.corrupt.${Date.now()}`, raw); // keep it rather than overwrite user data
     return EMPTY;
@@ -90,20 +95,23 @@ const insertLog = (l: AttemptLog): Mutation => ({
 export const setOnboarded = () =>
   set({ ...state, settings: { ...state.settings, onboarded: true } });
 
+let account = 0; // bumped when the account changes, so a download still in flight for the old one is ignored
+
 /** Sign-out / account deletion: forget everything on this device. The next person starts at the welcome screen. */
-export const wipeLocal = () => set({ ...EMPTY, settings: { ...EMPTY.settings } });
+export const wipeLocal = () => {
+  account++;
+  set({ ...EMPTY, settings: { ...EMPTY.settings } });
+};
 
 /** Switched to a different account: new ids (old ones belong to the previous account) and a full re-upload. */
 export function adoptForNewAccount() {
+  account++;
   const { tasks, logs } = rekeyLocalData(state.tasks, state.logs, uuid);
   let queue: Mutation[] = [];
   for (const t of tasks) queue = enqueue(queue, upsertTask(t));
   for (const l of logs) queue = enqueue(queue, insertLog(l));
   set({ ...state, tasks, logs, queue });
 }
-
-export const mergeFromServer = (server: { tasks: Task[]; logs: AttemptLog[] }) =>
-  set({ ...state, ...mergeServerData(state, server) });
 
 const replace = (tasks: Task[], t: Task) => tasks.map((x) => (x.id === t.id ? t : x));
 
@@ -141,10 +149,10 @@ export function deleteTask(id: string) {
 }
 
 /** Resolves the current attempt. The idempotency key is generated once here, so a replayed sync can't double-count. */
-export function resolveTask(id: string, action: CheckinAction, retryAt?: Date) {
+export function resolveTask(id: string, action: CheckinAction, retryAt?: Date, auto = false) {
   const old = getTask(id);
   if (!old) throw new Error('Task not found');
-  const { task, log } = resolveCheckin(old, action, new Date(), uuid(), retryAt);
+  const { task, log } = resolveCheckin(old, action, new Date(), uuid(), retryAt, auto);
   set({
     ...state,
     tasks: replace(state.tasks, task),
@@ -158,21 +166,42 @@ export function resolveTask(id: string, action: CheckinAction, retryAt?: Date) {
 
 /** Auto-fails attempts whose check-in window passed while the app was closed. */
 export function reconcileExpired(now = new Date()) {
-  for (const t of state.tasks.filter((x) => isExpired(x, now))) resolveTask(t.id, 'miss');
+  for (const t of state.tasks.filter((x) => isExpired(x, now)))
+    resolveTask(t.id, 'miss', undefined, true);
 }
 
-let syncing = false;
-export async function syncNow() {
-  if (syncing || state.queue.length === 0) return;
-  syncing = true;
-  try {
-    const snapshot = state.queue;
-    const left = await flush(snapshot, send);
-    const sent = new Set(snapshot.slice(0, snapshot.length - left.length).map((m) => m.key));
-    if (sent.size) set({ ...state, queue: state.queue.filter((m) => !sent.has(m.key)) });
-  } finally {
-    syncing = false;
-  }
+const taskIdOf = (m: Mutation) =>
+  (m.op === 'insert_log' ? m.payload.task_id : m.payload.id) as string;
+
+async function syncOnce(download: boolean) {
+  const snapshot = state.queue;
+  const left = await flush(snapshot, send);
+  const sent = new Set(snapshot.slice(0, snapshot.length - left.length).map((m) => m.key));
+  if (sent.size) set({ ...state, queue: state.queue.filter((m) => !sent.has(m.key)) });
+  if (!download || left.length) return; // couldn't upload, so probably offline
+  const before = account;
+  const server = await pull();
+  if (!server || before !== account) return;
+  set({ ...state, ...mergeServerData(state, server, new Set(state.queue.map(taskIdOf))) });
+}
+
+let running: Promise<void> | null = null;
+let again = false;
+let wantDownload = false;
+/** Uploads queued changes and, with `download`, then fetches changes made on other devices. Never rejects. */
+export function syncNow(download = false): Promise<void> {
+  if (!supabase) return Promise.resolve();
+  again = true;
+  wantDownload ||= download;
+  running ??= (async () => {
+    while (again) {
+      const d = wantDownload;
+      again = wantDownload = false;
+      await syncOnce(d).catch((e) => console.warn('Sync failed, will retry', e));
+    }
+    running = null;
+  })();
+  return running;
 }
 
 export const allTasks = () => state.tasks;

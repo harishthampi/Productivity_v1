@@ -9,17 +9,9 @@ import * as Notifications from 'expo-notifications';
 import * as WebBrowser from 'expo-web-browser';
 import { useEffect, useState } from 'react';
 import { Platform } from 'react-native';
-import type { AttemptLog, Task } from '../core/tasks';
 import { resyncAllAlerts } from './notifications';
 import { forgetThisDevice } from './social';
-import {
-  adoptForNewAccount,
-  allTasks,
-  mergeFromServer,
-  setOnboarded,
-  syncNow,
-  wipeLocal,
-} from './store';
+import { adoptForNewAccount, allTasks, setOnboarded, syncNow, wipeLocal } from './store';
 import { supabase } from './sync';
 
 WebBrowser.maybeCompleteAuthSession(); // only does something on web
@@ -32,24 +24,6 @@ const currentUser = async () => (await sb().auth.getSession()).data.session?.use
 const ALREADY_USED = /already|exists|registered/i;
 
 // ─── After any successful sign-in ───
-const iso = (v: unknown) => (v ? new Date(v as string).toISOString() : null);
-const toTask = ({ user_id: _u, ...t }: Record<string, unknown>) =>
-  ({
-    ...t,
-    scheduled_at: iso(t.scheduled_at),
-    checkin_due_at: iso(t.checkin_due_at),
-    completed_at: iso(t.completed_at),
-    created_at: iso(t.created_at),
-  }) as Task;
-const toLog = ({ user_id: _u, ...l }: Record<string, unknown>) =>
-  ({
-    ...l,
-    scheduled_at: iso(l.scheduled_at),
-    checkin_prompted_at: iso(l.checkin_prompted_at),
-    resolved_at: iso(l.resolved_at),
-    retry_target_at: iso(l.retry_target_at),
-  }) as AttemptLog;
-
 async function finish(before: User | null, nameHint?: string) {
   const user = (await sb().auth.getUser()).data.user;
   if (!user) throw new Error('Sign-in did not complete');
@@ -63,17 +37,10 @@ async function finish(before: User | null, nameHint?: string) {
       .eq('id', user.id)
       .eq('display_name', '');
 
-  // A returning user on a new phone gets their history back.
-  const [tasks, logs] = await Promise.all([
-    sb().from('tasks').select('*'),
-    sb().from('task_attempt_logs').select('*'),
-  ]);
-  if (!tasks.error && !logs.error)
-    mergeFromServer({ tasks: tasks.data.map(toTask), logs: logs.data.map(toLog) });
+  await syncNow(true); // a returning user on a new phone gets their history back
 
   setOnboarded();
   await resyncAllAlerts(allTasks());
-  void syncNow();
 }
 
 // ─── Email: 6-digit code (needs {{ .Token }} in the Supabase email templates) ───

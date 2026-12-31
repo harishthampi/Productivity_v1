@@ -16,7 +16,7 @@ PulsePlan is an iOS and Android app with two halves:
 | | |
 | --- | --- |
 | Two-stage alerts | Start reminder and check-in are both scheduled when the task is saved, so they don't depend on the phone waking the app in the background. |
-| Offline-first tasks | Tasks work with no connection. Changes queue up and sync later, and a replayed change is never counted twice. |
+| Offline-first tasks | Tasks work with no connection. Changes queue up and sync later in both directions, and a replayed change is never counted twice. |
 | Reliability profile | Counts and percentages for on-time, late, retried and missed tasks; on-time streak; on-time rate by time of day. Only you can see them. |
 | Squads and invites | Primary and Bench tiers, a cap on spots, a minimum number needed to go ahead, and a private link for each invitee. |
 | Time negotiation | Invitees propose 1–2 new times. Approving one moves the event and asks everyone else to confirm again. |
@@ -26,7 +26,7 @@ PulsePlan is an iOS and Android app with two halves:
 
 ## Tech stack
 
-- **App:** Expo SDK 58, React Native, TypeScript, Expo Router. Data is stored on the phone with `expo-sqlite`, and alerts use `expo-notifications`.
+- **App:** Expo SDK 58, React Native, TypeScript, Expo Router. Data is stored on the phone with `expo-sqlite`, and logins are kept in the phone's secure storage with `expo-secure-store`, and alerts use `expo-notifications`.
 - **Backend:** Supabase: Postgres with row-level security, Auth, Realtime, and `pg_net` for sending pushes.
 - **Web RSVP page:** the same Expo Router route, exported as a static single-page app.
 - **Tests:** Node's built-in test runner. The database tests run the real migrations on [PGlite](https://pglite.dev) (Postgres in WASM), so they don't need Docker.
@@ -98,6 +98,7 @@ Device testing steps for every case in the spec are in [docs/QA.md](docs/QA.md).
 
 ## Documentation
 
+- [Blueprint](docs/BLUEPRINT.md): product, design, sync and security rules in brief
 - [Project specification](docs/PROJECT_SPECIFICATION.md): requirements, app flow, test matrix, implementation plan
 - [Database](docs/DATABASE.md): tables, access rules, functions, push
 - [QA checklist](docs/QA.md): device test steps
