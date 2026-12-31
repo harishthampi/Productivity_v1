@@ -56,7 +56,15 @@
             "backgroundColor": "#1E1B4B"
           }
         }
-      ]
+      ],
+      [
+        "expo-secure-store",
+        {
+          "faceIDPermission": false
+        }
+      ],
+      "expo-font",
+      "expo-status-bar"
     ],
     "scheme": "pulseplan",
     "experiments": {
