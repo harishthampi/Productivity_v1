@@ -58,7 +58,7 @@ before(async () => {
 async function makeEvent(maxSpots = 2) {
   const [ev] = await rows(
     OWNER,
-    `insert into events (title, scheduled_at, event_timezone, max_spots) values ('Doubles', '2026-11-22T15:00Z', 'America/Toronto', $1) returning id`,
+    `insert into events (title, scheduled_at, event_timezone, max_spots) values ('Doubles', '2099-11-22T15:00Z', 'America/Toronto', $1) returning id`,
     [maxSpots],
   );
   const inv = await rows(
@@ -103,17 +103,17 @@ test('TC-07 approve time change moves event, re-asks others, notifies invitees',
   await rows(null, `select respond_to_invite($1, 'accepted')`, [inv[0].invite_token]);
   await rows(
     null,
-    `select respond_to_invite($1, 'time_change_requested', array['2026-11-22T16:00Z','2026-11-22T17:00Z']::timestamptz[])`,
+    `select respond_to_invite($1, 'time_change_requested', array['2099-11-22T16:00Z','2099-11-22T17:00Z']::timestamptz[])`,
     [inv[1].invite_token],
   );
   await pushes();
 
-  await assert.rejects(rows(OWNER, `select approve_time_change($1, '2026-11-22T18:00Z')`, [inv[1].id]), /not proposed/);
-  await assert.rejects(rows(P1, `select approve_time_change($1, '2026-11-22T16:00Z')`, [inv[1].id]), /not found/);
-  await rows(OWNER, `select approve_time_change($1, '2026-11-22T16:00Z')`, [inv[1].id]);
+  await assert.rejects(rows(OWNER, `select approve_time_change($1, '2099-11-22T18:00Z')`, [inv[1].id]), /not proposed/);
+  await assert.rejects(rows(P1, `select approve_time_change($1, '2099-11-22T16:00Z')`, [inv[1].id]), /not found/);
+  await rows(OWNER, `select approve_time_change($1, '2099-11-22T16:00Z')`, [inv[1].id]);
 
   const [ev] = await rows(OWNER, `select scheduled_at from events where id = $1`, [eventId]);
-  assert.equal(ev.scheduled_at.toISOString(), '2026-11-22T16:00:00.000Z');
+  assert.equal(ev.scheduled_at.toISOString(), '2099-11-22T16:00:00.000Z');
   const st = await rows(OWNER, `select invitee_display_name n, rsvp_status s from event_invites where event_id = $1 order by sort_order, tier`, [eventId]);
   assert.deepEqual(
     Object.fromEntries(st.map((r) => [r.n, r.s])),

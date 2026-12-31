@@ -38,6 +38,11 @@ Backend: a Supabase project with both migrations applied (`npx supabase db push`
 | Case | Steps | Pass when |
 | --- | --- | --- |
 | Double tap / offline | Airplane mode on. Tap **Done** twice quickly. Airplane mode off and reopen the app. | One log row on the server (check `task_attempt_logs` in the Supabase table editor). Stats move by 1. |
+| Two phones, one account | Sign in on phones A and B. Add a task on A, then reopen B. Edit it on B, then reopen A. Delete it on A, then reopen B. | Each change shows up on the other phone after it is reopened, and the deleted task disappears. |
+| Answered elsewhere | Same account on A and B. Let a check-in come due and tap **Completed** on A. Open B more than an hour later. | B shows the task as completed, not missed, and stats count it once. |
+| Reconnect | Airplane mode on, app open. Add a task. Airplane mode off, without closing the app. | The task reaches the server within a few seconds. |
+| Update keeps you signed in | Install the previous build and sign in. Install this build over it. | You are still signed in, with the same tasks. |
+| Expired invite | Open the invite link of an event that started more than 24 hours ago. | It shows "Invite not found". |
 | Force-quit | Create a task, swipe the app away, wait for the check-in alert, tap it. | The app launches straight into that task's check-in. |
 | Timezone shift | Create a 10:00 task in Toronto time, then switch the phone to Vancouver time. | The task shows 7:00 and only one set of alerts fires. Alerts are absolute times and get rebuilt on every app open. |
 | Permission denied | Turn notifications off in OS settings and return to the app. | The yellow banner shows on Today with no crash. Tapping it opens Settings. |

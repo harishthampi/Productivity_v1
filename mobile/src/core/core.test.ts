@@ -177,21 +177,63 @@ test('rekey gives new ids and keeps task ↔ log ↔ parent links', () => {
   assert.notEqual(out.logs[0].idempotency_key, 'k1');
 });
 
-test('merge adds only rows the device lacks; local wins', () => {
-  const local = { tasks: [{ ...make(), title: 'local' }], logs: [] as AttemptLog[] };
-  const server = {
-    tasks: [
-      { ...make(), title: 'server' },
-      { ...make(), id: 'other' },
-    ],
-    logs: [] as AttemptLog[],
-  };
-  const out = mergeServerData(local, server);
+test('merge takes the server copy, keeps unsent local edits, and carries deletions across', () => {
+  const t = (id: string, title: string) => ({ ...make(), id, title });
+  const log = (task_id: string) => ({
+    ...resolveCheckin({ ...make(), id: task_id }, 'complete', at(31), `log-${task_id}`).log,
+  });
+  const out = mergeServerData(
+    {
+      tasks: [t('synced', 'old'), t('unsent', 'mine'), t('gone', 'x'), t('local-only', 'y')],
+      logs: [log('synced'), log('gone')],
+    },
+    {
+      tasks: [t('synced', 'new'), t('unsent', 'theirs'), t('added', 'z')],
+      logs: [log('synced'), log('gone')],
+      deletedIds: ['gone', 'never-seen'],
+    },
+    new Set(['unsent']),
+  );
   assert.deepEqual(
-    out.tasks.map((t) => [t.id, t.title]),
+    out.tasks.map((x) => [x.id, x.title]),
     [
-      ['task-1', 'local'],
-      ['other', 'Submit Report'],
+      ['synced', 'new'],
+      ['unsent', 'mine'],
+      ['local-only', 'y'],
+      ['added', 'z'],
     ],
   );
+  assert.deepEqual(
+    out.logs.map((l) => l.task_id),
+    ['synced'],
+  );
+});
+
+test('an automatic miss on one phone never beats a real answer on another', () => {
+  const base = make();
+  const done = resolveCheckin(base, 'complete', at(40), 'done');
+  const auto = resolveCheckin(base, 'miss', at(500), 'auto', undefined, true);
+  assert.ok(auto.task.updated_at > base.updated_at);
+  assert.ok(auto.task.updated_at < done.task.updated_at);
+  for (const logs of [
+    [done.log, auto.log],
+    [auto.log, done.log],
+  ]) {
+    const out = mergeServerData(
+      { tasks: [base], logs: [logs[0]] },
+      { tasks: [], logs: [logs[1]], deletedIds: [] },
+      new Set(),
+    );
+    assert.deepEqual(
+      out.logs.map((l) => l.outcome),
+      ['completed_on_time'],
+    );
+  }
+});
+
+test('every edit is stamped later than the version it changes, even with a slow clock', () => {
+  const t = { ...make(), updated_at: at(100).toISOString() };
+  const input = { title: 'b', scheduled_at: T };
+  assert.equal(editTask(t, input, at(200)).updated_at, at(200).toISOString());
+  assert.ok(editTask(t, input, at(50)).updated_at > t.updated_at);
 });

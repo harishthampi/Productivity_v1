@@ -46,7 +46,7 @@ before(async () => {
   eventId = (
     await db.query(
       `insert into events (owner_id, title, scheduled_at, event_timezone, max_spots)
-       values ($1, 'Badminton Doubles', '2026-11-22T15:00Z', 'America/Toronto', 4) returning id`,
+       values ($1, 'Badminton Doubles', '2099-11-22T15:00Z', 'America/Toronto', 4) returning id`,
       [OWNER],
     )
   ).rows[0].id;
@@ -68,13 +68,13 @@ test('auth signup creates a public.users profile', async () => {
 test('solo tasks and logs are owner-only', async () => {
   const [task] = await rows(
     OWNER,
-    `insert into tasks (title, scheduled_at) values ('Submit Report', '2026-11-22T15:00Z') returning id, checkin_due_at`,
+    `insert into tasks (title, scheduled_at) values ('Submit Report', '2099-11-22T15:00Z') returning id, checkin_due_at`,
   );
-  assert.equal(task.checkin_due_at.toISOString(), '2026-11-22T15:30:00.000Z');
+  assert.equal(task.checkin_due_at.toISOString(), '2099-11-22T15:30:00.000Z');
   await rows(
     OWNER,
     `insert into task_attempt_logs (task_id, attempt_number, scheduled_at, outcome, idempotency_key)
-     values ($1, 1, '2026-11-22T15:00Z', 'completed_on_time', '11111111-1111-1111-1111-111111111111')`,
+     values ($1, 1, '2099-11-22T15:00Z', 'completed_on_time', '11111111-1111-1111-1111-111111111111')`,
     [task.id],
   );
   assert.equal((await rows(FRIEND, `select * from tasks`)).length, 0);
@@ -143,7 +143,7 @@ test('respond_to_invite validates input and scope', async () => {
   assert.equal(ok[0].s, 'accepted');
   const tc = await rows(
     null,
-    `select respond_to_invite($1, 'time_change_requested', array['2026-11-22T16:00Z']::timestamptz[]) as s`,
+    `select respond_to_invite($1, 'time_change_requested', array['2099-11-22T16:00Z']::timestamptz[]) as s`,
     [friendToken],
   );
   assert.equal(tc[0].s, 'time_change_requested');

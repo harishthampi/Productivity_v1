@@ -1,3 +1,4 @@
+import * as Network from 'expo-network';
 import * as Notifications from 'expo-notifications';
 import { DarkTheme, DefaultTheme, router, Stack, ThemeProvider } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -50,13 +51,27 @@ function handleResponse(r: Notifications.NotificationResponse) {
   }
 }
 
+const SYNC_WAIT_MS = 3000; // on a slow connection, carry on with what this phone knows
+
+const refreshAlerts = () => resyncAllAlerts(allTasks(), getSnoozes());
+
+/** Fetches other devices' answers before auto-failing expired check-ins, so a task finished elsewhere isn't missed here. */
+async function refresh() {
+  const sync = syncNow(true).then(() => true);
+  const synced = await Promise.race([
+    sync,
+    new Promise<false>((done) => setTimeout(() => done(false), SYNC_WAIT_MS)),
+  ]);
+  reconcileExpired();
+  await refreshAlerts();
+  if (!synced) void sync.then(refreshAlerts);
+}
+
 // Order matters: apply a pending notification answer before auto-failing expired check-ins.
 async function onForeground() {
   const r = await Notifications.getLastNotificationResponseAsync().catch(() => null);
   if (r) handleResponse(r);
-  reconcileExpired();
-  await resyncAllAlerts(allTasks(), getSnoozes());
-  void syncNow();
+  await refresh();
   if (backendReady) void registerPushToken();
 }
 
@@ -85,7 +100,14 @@ export default function RootLayout() {
     const app = AppState.addEventListener('change', (s) => {
       if (s === 'active') void onForeground();
     });
+    let online = true;
+    const net = Network.addNetworkStateListener((s) => {
+      const was = online;
+      online = !!s.isInternetReachable;
+      if (online && !was) void refresh();
+    });
     return () => {
+      net.remove();
       sub.remove();
       app.remove();
     };
