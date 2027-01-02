@@ -25,7 +25,7 @@ export function DateTimeField({ value, onChange }: { value: Date; onChange: (d: 
       border: `1px solid ${t.border}`,
       color: t.text,
       backgroundColor: t.card,
-      colorScheme: t.dark ? 'dark' : 'light',
+      colorScheme: 'dark',
     },
   });
 }

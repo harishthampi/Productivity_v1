@@ -23,7 +23,7 @@ This master document contains the complete technical requirements, application f
   * **Stage 2 (Post-Start Check-In):** Triggers at `scheduled_at + checkin_delay_mins` (`T + 30m`) if the task has not already been completed or cancelled.
   * Lock-screen & in-app actions on Check-In: **Completed**, **Retry Later**, **Mark Missed**.
 * **Check-In Outcomes & Retry Behavior:**
-  * **Completed:** Records `completed_at`, triggers celebratory haptic + micro-animation overlay, increments user reliability stats (`completed_on_time` if resolved within check-in grace window, or `completed_late`).
+  * **Completed:** Records `completed_at`, triggers a success haptic, folds the card away with a 10-second **Undo**, increments user reliability stats (`completed_on_time` if resolved within check-in grace window, or `completed_late`).
   * **Retry Later:** Prompts user to select a new time slot (quick presets: `+1 hr`, `+3 hrs`, `Tomorrow 10:00 AM`, or custom date/time). Logs current attempt as `retried` in `task_attempt_logs`, increments `attempt_number`, updates `scheduled_at` and `checkin_due_at`, and schedules fresh notifications.
   * **Failed / Missed:** Triggered when the user explicitly taps *Mark Missed* or when an uncompleted task expires past its check-in window without a retry. Logs `failed_missed` in `task_attempt_logs` and updates profile stats.
 
@@ -65,15 +65,15 @@ This master document contains the complete technical requirements, application f
 
 ## 2.1 Screen Inventory
 1. **Onboarding & Auth Screen:** Sign in (Apple, Google, Email/Magic Link), timezone confirmation, notification permission request, and default check-in window confirmation (`30 mins`).
-2. **Today Hub (Tab 1 — Primary Home):** Displays active check-in banners at top, today's scheduled solo tasks, quick `+ Add Task` trigger, and 1-tap status controls.
+2. **Today Hub (Primary Home):** Week strip and a stack of task cards. A due check-in opens up with a countdown, **Yes, done**, **Not yet** and Snooze. `+` adds a task.
 3. **Add / Edit Task Sheet:** Fast input for task title, date/time picker, check-in delay selector (`15m`, `30m`, `60m`, `Off`), and priority toggle (`Focus` vs. `Standard`).
-4. **30-Minute Check-In & Retry Modal:** Triggered by check-in notification or tapping an awaiting task. Displays *"30 mins since [Task] started — did you complete it?"* with **Yes, Completed**, **Retry Later** (opens quick slot presets + custom picker), and **Mark Missed**.
-5. **Celebration Overlay:** Lightweight animated confirmation with haptic feedback showing updated on-time completion count and streak.
-6. **Plans & Squads Hub (Tab 2):** Segmented view for **Upcoming Plans** (*Hosting* & *Invited*) and **My Squads** (saved friend subsets).
+4. **30-Minute Check-In & Retry Modal:** Triggered by check-in notification or tapping an awaiting task. Asks *"When should we ask again?"* with **In 1 hour**, **In 3 hours**, **Tomorrow** and **Another time**, plus **It's done** and **Mark as missed**.
+5. **Ask-again confirmation:** Shows the new time, with **Undo** for 10 seconds. (Replaced the celebration overlay.)
+6. **Plans & Squads Hub:** Days down the side with that day's plans (*hosting* and *invited*) beside them, and **Your squads** below.
 7. **Create Activity Screen:** Form for activity title, date/time, optional location, optional quorum/spot cap, and **Recipient Picker** (select a saved Squad, toggle Primary vs. Bench members, or pick contacts).
 8. **Event Detail & Negotiation Screen:** Shows event time/location, live RSVP roster (*Accepted*, *Declined*, *Time Change Requested*, *Bench*), owner controls to **Approve/Reject Proposed Time** or **Invite Next Bench Member**, and per-invitee share actions, plus **Text pending invites**: one pre-filled SMS per invitee with a phone number (the OS requires a tap on Send for each; links are per-person tokens, so no group text).
 9. **Web RSVP Landing Page (`/e/:inviteToken`):** Mobile-responsive web view for non-app recipients displaying event summary and 3 action buttons: **Accept**, **Decline**, **Request Time Change** (1–2 slot picker), followed by an app install/deep-link banner.
-10. **Profile & Reliability Screen (Tab 3):** Visual breakdown of **On-Time Completed** vs. **Retried** vs. **Failed**, time-of-day completion chart, and notification/account settings.
+10. **Profile & Reliability Screen:** On-time score inside three rings (morning, afternoon, evening), totals for the last 30 days, streak, and notification/account settings.
 
 ## 2.2 Core User Journeys
 
@@ -83,7 +83,7 @@ Today Hub (+ Add Task)
   └─► Set "Submit Report" for Tomorrow 10:00 AM (Check-in: 30m)
         ├─► [10:00 AM] Stage 1 Notification fires ("Time to start: Submit Report")
         └─► [10:30 AM] Stage 2 Check-In Notification fires ("Did you finish?")
-              ├─► Tap "Completed" ──► Celebration Overlay ──► Profile (+1 On-Time)
+              ├─► Tap "Completed" ──► Card folds away (Undo) ──► Profile (+1 On-Time)
               ├─► Tap "Retry Later" ──► Pick Tomorrow 2:00 PM ──► New T & T+30m alerts scheduled ──► Profile (+1 Retried)
               └─► Tap "Missed" / Window Expires ──► Marked Failed ──► Profile (+1 Failed)
 ```
@@ -108,7 +108,7 @@ Event Completes (or 4 players accept)
 ```
 
 ## 2.3 Navigation Architecture
-* **Bottom Tab Bar:** `Today` | `Plans` | `Profile`
+* **Top switch:** `Today` | `Plans`, with the avatar opening `Profile`
 * **Deep Links & Universal Links:**
   * `app://task/:taskId/checkin` → Opens `Today Hub` with `Check-In Modal` active.
   * `https://<domain>/e/:inviteToken` → Opens `Event Detail` if app is installed; falls back to `Web RSVP Landing Page` in mobile browser.
@@ -127,7 +127,7 @@ Event Completes (or 4 players accept)
 | ID | Feature | Test Steps | Expected Result |
 | :--- | :--- | :--- | :--- |
 | **TC-01** | **Task Creation & Alerts** | Create task for `T = now + 2m`, check-in `1m` (test mode). | Stage 1 notification fires at `T`; Stage 2 check-in fires at `T + 1m` with action buttons. |
-| **TC-02** | **On-Time Completion** | Tap **Completed** on Stage 2 notification or modal within grace window. | Task status → `completed`; celebration triggers; `completed_on_time` increments by 1; `task_attempt_logs` records 1 entry. |
+| **TC-02** | **On-Time Completion** | Tap **Completed** on Stage 2 notification or modal within grace window. | Task status → `completed`; the card folds away with Undo; `completed_on_time` increments by 1; `task_attempt_logs` records 1 entry. |
 | **TC-03** | **Retry Flow** | Tap **Retry Later**, select `T2 = now + 5m`, then complete at `T2`. | Attempt 1 logged as `retried`; Attempt 2 created at `T2`; new alerts fire at `T2` and `T2 + 1m`; completion increments `retried` history + completion count accurately. |
 | **TC-04** | **Failed / Missed Flow** | Ignore task past check-in window expiration (or tap **Mark Missed**). | Task transitions to `failed`; `failed_missed` logged once; Profile reflects updated failed count. |
 | **TC-05** | **Targeted Squad Invite** | Create Squad of 10; invite only 4 Primary + 2 Bench to an event. | Only those 4 Primary invitees receive active invites; uninvited 4 members have zero access to the event. |

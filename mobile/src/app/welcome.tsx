@@ -56,8 +56,8 @@ export default function Welcome() {
           {Platform.OS === 'ios' ? (
             <AppleAuthentication.AppleAuthenticationButton
               buttonType={AppleAuthentication.AppleAuthenticationButtonType.CONTINUE}
-              buttonStyle={AppleAuthentication.AppleAuthenticationButtonStyle.BLACK}
-              cornerRadius={12}
+              buttonStyle={AppleAuthentication.AppleAuthenticationButtonStyle.WHITE}
+              cornerRadius={24}
               style={{ height: 48 }}
               onPress={() => void provider(signInWithApple)}
             />
@@ -134,7 +134,7 @@ export default function Welcome() {
 const useStyles = makeStyles((t) => ({
   pad: { padding: 24, paddingTop: 48 },
   brandRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  brandMark: { width: 12, height: 12, borderRadius: 6, backgroundColor: t.primary },
+  brandMark: { width: 12, height: 12, borderRadius: 6, backgroundColor: t.accent },
   title: { fontSize: 32, fontWeight: '600', color: t.text },
   sub: { fontSize: 16, color: t.muted, marginTop: 8 },
   or: { textAlign: 'center', color: t.muted, marginVertical: 20 },

@@ -24,7 +24,7 @@ Backend: a Supabase project with both migrations applied (`npx supabase db push`
 | ID | Auto coverage | Device steps | Pass when |
 | --- | --- | --- | --- |
 | TC-01 | `createTask` due time; alerts scheduled at T and T+delay | Add a task 2 min ahead with a 15m check-in. Lock the phone. | The start alert fires at T. The check-in alert fires at T+15m with **Completed / Retry Later / Mark Missed** buttons. |
-| TC-02 | on-time vs late cutoff; one log per resolve | Tap **Completed** on the lock-screen check-in. | App opens to the celebration. Profile shows On time +1. The task appears under "Resolved today". |
+| TC-02 | on-time vs late cutoff; one log per resolve | Tap **Completed** on the lock-screen check-in. | App opens on Today with the task's card folded and **Undo** showing. Profile shows On time +1. |
 | TC-03 | retry logs attempt 1, schedules attempt 2 | Tap **Retry Later**, then **+1 hr**. | The task shows "attempt 2" at the new time and both alerts fire again. Profile shows Retried +1. |
 | TC-04 | `isExpired` after 60 min grace; miss → failed | Ignore a check-in for 61+ min, then open the app. | The task shows as Missed and Profile shows Missed +1, counted once. |
 | TC-05 | `rls.test.mjs` TC-05 | Squad of 10: set 4 Primary, 2 Bench, 4 Not invited. Create the activity. | Only the 6 chosen people appear on the roster. Only the 4 Primary people get shareable links. |
@@ -38,6 +38,7 @@ Backend: a Supabase project with both migrations applied (`npx supabase db push`
 | Case | Steps | Pass when |
 | --- | --- | --- |
 | Double tap / offline | Airplane mode on. Tap **Done** twice quickly. Airplane mode off and reopen the app. | One log row on the server (check `task_attempt_logs` in the Supabase table editor). Stats move by 1. |
+| Undo | Tap **Yes, done**, then **Undo** within 10 seconds. Repeat, but leave the app right after answering. | Undo brings the task and its alerts back, with no log row on the server. Leaving the app uploads the answer. |
 | Two phones, one account | Sign in on phones A and B. Add a task on A, then reopen B. Edit it on B, then reopen A. Delete it on A, then reopen B. | Each change shows up on the other phone after it is reopened, and the deleted task disappears. |
 | Answered elsewhere | Same account on A and B. Let a check-in come due and tap **Completed** on A. Open B more than an hour later. | B shows the task as completed, not missed, and stats count it once. |
 | Reconnect | Airplane mode on, app open. Add a task. Airplane mode off, without closing the app. | The task reaches the server within a few seconds. |

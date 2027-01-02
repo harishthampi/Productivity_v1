@@ -30,7 +30,7 @@ The app offers Sign in with Apple, Google and a 6-digit email code. "Skip for no
 ## Store listing inputs
 - **Name / subtitle:** PulsePlan. Suggested subtitle: "Reminders that check in".
 - **Category:** Productivity.
-- **Screenshots:** Today with a check-in banner, the check-in screen, the celebration, Plans, Event detail and Profile. You need 6.7" and 6.5" iPhone sizes, plus a phone size for Play.
+- **Screenshots:** Today with a check-in due, the check-in screen, Plans, Event detail and Profile. You need 6.7" and 6.5" iPhone sizes, plus a phone size for Play.
 - **Privacy policy URL:** required by both stores. Write one that covers the data below.
 
 ## Privacy answers (App Store "App Privacy" / Play "Data safety")

@@ -1,20 +1,12 @@
-import { Stack, useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import * as SMS from 'expo-sms';
-import { useCallback, useEffect, useState } from 'react';
-import { ScrollView, Share, Text, View } from 'react-native';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { Pressable, ScrollView, Share, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { RsvpActions } from '../../components/RsvpActions';
-import {
-  Avatar,
-  Button,
-  Card,
-  Chip,
-  Field,
-  formatTime,
-  formatWhen,
-  Label,
-  Progress,
-  type Tone,
-} from '../../components/ui';
+import { Icon, StackCard } from '../../components/stack';
+import { Avatar, Button, Card, Field, formatTime, formatWhen } from '../../components/ui';
+import { sameDay } from '../../core/day';
 import {
   approveTimeChange,
   getEvent,
@@ -28,28 +20,38 @@ import {
 } from '../../lib/social';
 import { makeStyles, tabular } from '../../theme';
 
-const STATUS: Record<Invite['rsvp_status'], [string, Tone]> = {
-  accepted: ['Accepted', 'success'],
-  time_change_requested: ['Needs a new time', 'retry'],
-  invited: ['Waiting for reply', 'primary'],
-  declined: ['Declined', 'missed'],
-  bench: ['Bench', 'missed'],
+const STATUS: Record<Invite['rsvp_status'], string> = {
+  accepted: 'Accepted',
+  time_change_requested: 'Asked for a new time',
+  invited: 'Invited',
+  declined: 'Declined',
+  bench: 'Waiting',
 };
 
 const isPhone = (ref: string | null): ref is string => !!ref && /^\+?[\d\s().-]{6,}$/.test(ref);
 
-const diffLabel = (from: string, to: string) => {
-  const mins = Math.round((Date.parse(to) - Date.parse(from)) / 60_000);
-  if (mins === 0) return 'same time';
-  const abs = Math.abs(mins);
-  const amount =
-    abs % 60 === 0
-      ? `${abs / 60} h`
-      : abs > 60
-        ? `${Math.floor(abs / 60)} h ${abs % 60} min`
-        : `${abs} min`;
-  return `${mins > 0 ? '+' : '−'}${amount}`;
-};
+const goBack = () => (router.canGoBack() ? router.back() : router.replace('/plans'));
+
+/** Screen frame with the "Plans" back button. */
+function Frame({ children }: { children: ReactNode }) {
+  const s = useStyles();
+  return (
+    <SafeAreaView edges={['top']} style={{ flex: 1 }}>
+      <ScrollView contentContainerStyle={s.pad} keyboardShouldPersistTaps="handled">
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Back to Plans"
+          onPress={goBack}
+          style={({ pressed }) => [s.back, pressed && { opacity: 0.7 }]}
+        >
+          <Icon name="back" />
+          <Text style={s.name}>Plans</Text>
+        </Pressable>
+        {children}
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
 
 export default function EventDetail() {
   const s = useStyles();
@@ -57,6 +59,7 @@ export default function EventDetail() {
   const load = useCallback(() => getEvent(id), [id]);
   const { data, error, refresh } = useLive(load, id);
   const [msg, setMsg] = useState<string | null>(null);
+  const [movedTo, setMovedTo] = useState<string | null>(null);
   const [canText, setCanText] = useState(false);
   useEffect(() => {
     SMS.isAvailableAsync().then(setCanText, () => {});
@@ -68,26 +71,39 @@ export default function EventDetail() {
       (e: Error) => setMsg(e.message),
     );
 
-  if (error) return <Text style={[s.pad, s.error]}>{error}</Text>;
-  if (!data) return <Text style={[s.pad, s.muted]}>Loading…</Text>;
+  if (error || !data)
+    return (
+      <Frame>
+        <Text style={error ? s.error : s.muted}>{error ?? 'Loading…'}</Text>
+      </Frame>
+    );
   const { event, invites, isOwner } = data;
 
+  const accepted = invites.filter((i) => i.rsvp_status === 'accepted');
+  const target = event.max_spots ?? event.min_accepted_quorum;
   const header = (
-    <Card>
-      <Text style={s.title}>{event.title}</Text>
-      <Text style={s.when}>{formatWhen(event.scheduled_at)}</Text>
-      {!!event.location_text && <Text style={s.muted}>{event.location_text}</Text>}
-    </Card>
+    <View style={{ gap: 6, marginHorizontal: 4, marginBottom: 8 }}>
+      <Text style={s.title} accessibilityRole="header">
+        {event.title}
+      </Text>
+      <Text style={s.muted}>
+        {[formatWhen(event.scheduled_at), event.location_text].filter(Boolean).join(', ')}
+      </Text>
+      {isOwner && (
+        <Text style={s.muted}>
+          {target ? `${accepted.length} of ${target} spots filled` : `${accepted.length} going`}
+        </Text>
+      )}
+    </View>
   );
 
   if (!isOwner) {
     const mine = invites[0]; // RLS returns only the viewer's own invite
     return (
-      <ScrollView contentContainerStyle={s.pad}>
-        <Stack.Screen options={{ title: 'Invite' }} />
+      <Frame>
         {header}
         {mine && (
-          <Card>
+          <StackCard tone="plain" last>
             <RsvpActions
               token={mine.invite_token}
               status={mine.rsvp_status}
@@ -95,18 +111,15 @@ export default function EventDetail() {
               scheduledAt={event.scheduled_at}
               onDone={refresh}
             />
-          </Card>
+          </StackCard>
         )}
-      </ScrollView>
+      </Frame>
     );
   }
 
-  const accepted = invites.filter((i) => i.rsvp_status === 'accepted');
   const bench = invites.filter((i) => i.rsvp_status === 'bench');
   const changes = invites.filter((i) => i.rsvp_status === 'time_change_requested');
   const roster = invites.filter((i) => i.rsvp_status !== 'bench');
-  const target = event.max_spots ?? event.min_accepted_quorum ?? roster.length;
-  const needed = Math.max(0, target - accepted.length);
   const openSpot =
     bench.length > 0 &&
     invites.some((i) => i.rsvp_status === 'declined') &&
@@ -127,114 +140,149 @@ export default function EventDetail() {
     }
   };
 
+  // A proposed time on another day needs its date; the same day only needs the clock time.
+  const timeLabel = (iso: string) =>
+    sameDay(new Date(iso), new Date(event.scheduled_at)) ? formatTime(iso) : formatWhen(iso);
+
+  const person = (i: Invite) => {
+    const status =
+      i.rsvp_status === 'time_change_requested'
+        ? `Asked for ${i.proposed_times.map(timeLabel).join(' or ')}`
+        : STATUS[i.rsvp_status];
+    const waiting = i.rsvp_status === 'bench'; // bench links don't work until a spot opens
+    return (
+      <Pressable
+        key={i.id}
+        disabled={waiting}
+        accessibilityRole={waiting ? 'text' : 'button'}
+        accessibilityLabel={`${i.invitee_display_name}, ${status}`}
+        accessibilityHint={waiting ? undefined : 'Shares their invite link'}
+        onPress={() => share(i)}
+        style={({ pressed }) => [s.person, pressed && { opacity: 0.7 }]}
+      >
+        <Avatar name={i.invitee_display_name} />
+        <View style={{ flex: 1 }}>
+          <Text style={s.name}>{i.invitee_display_name}</Text>
+          <Text style={s.status}>{status}</Text>
+        </View>
+      </Pressable>
+    );
+  };
+
+  const textButton = canText && textable.length > 0 && (
+    <Button
+      label={`Text ${textable.length} invite${textable.length > 1 ? 's' : ''}`}
+      kind="primary"
+      onPress={() => void textAll().catch((e: Error) => setMsg(e.message))}
+      style={s.grow}
+    />
+  );
+
   return (
-    <ScrollView contentContainerStyle={s.pad}>
-      <Stack.Screen options={{ title: 'Plan' }} />
+    <Frame>
       {header}
       {msg && <Text style={s.error}>{msg}</Text>}
 
-      {changes.map((i) => (
-        <Card key={i.id} style={s.alert}>
-          <Chip label="Time change requested" tone="retry" />
-          <Text style={s.alertTitle}>{i.invitee_display_name} asked to move it</Text>
-          {i.proposed_times.map((p) => (
-            <View key={p} style={{ gap: 8 }}>
-              <Text style={[s.alertBody, tabular]}>
-                {formatWhen(p)} · {diffLabel(event.scheduled_at, p)}
+      <View>
+        {changes.map((i) => (
+          <StackCard key={i.id} tone="now">
+            <View style={s.askRow}>
+              <View style={{ flexShrink: 1 }}>
+                <Text style={s.name}>{i.invitee_display_name} asked for</Text>
+                {i.proposed_times.map((p) => (
+                  <Text key={p} style={s.time}>
+                    {timeLabel(p)}
+                  </Text>
+                ))}
+              </View>
+              <Text style={[s.status, { textAlign: 'right' }]}>
+                Planned for{'\n'}
+                {formatTime(event.scheduled_at)}
               </Text>
+            </View>
+            <View style={s.actions}>
+              {i.proposed_times.map((p) => (
+                <Button
+                  key={p}
+                  label={`Move to ${timeLabel(p)}`}
+                  kind="primary"
+                  onPress={run(() => approveTimeChange(i.id, p).then(() => setMovedTo(p)))}
+                  style={s.grow}
+                />
+              ))}
               <Button
-                label={`Approve ${formatTime(p)}`}
-                kind="primary"
-                onPress={run(() => approveTimeChange(i.id, p))}
+                label={`Keep ${formatTime(event.scheduled_at)}`}
+                kind="outline"
+                onPress={run(() => rejectTimeChange(i.id))}
+                style={s.grow}
               />
             </View>
-          ))}
-          <Text style={s.muted}>Approving moves the plan for everyone invited</Text>
-          <Button
-            label={`Keep ${formatTime(event.scheduled_at)}`}
-            onPress={run(() => rejectTimeChange(i.id))}
-          />
-        </Card>
-      ))}
+            <Text style={s.status}>Moving it asks everyone else to reply again.</Text>
+          </StackCard>
+        ))}
 
-      <Card>
-        <Label>Quorum</Label>
-        <Text style={s.quorum}>
-          {accepted.length} / {target} confirmed
-          <Text style={s.quorumNote}>{needed ? ` · need ${needed} more` : ' · locked in'}</Text>
-        </Text>
-        <Progress
-          value={target ? accepted.length / target : 0}
-          tone={needed ? 'primary' : 'success'}
-        />
-      </Card>
+        {movedTo && !changes.length && (
+          <StackCard tone="done">
+            <View accessibilityLiveRegion="polite">
+              <Text style={s.name}>Moved to</Text>
+              <Text style={s.time}>{formatWhen(movedTo)}</Text>
+              <Text style={s.status}>Everyone else has been asked to reply again.</Text>
+            </View>
+          </StackCard>
+        )}
 
-      {openSpot && (
-        <Card style={s.alert}>
-          <Text style={s.alertTitle}>A spot opened up</Text>
-          <Text style={s.alertBody}>
-            Invite {bench[0].invitee_display_name}, first on the bench?
-          </Text>
-          <Button
-            label={`Invite ${bench[0].invitee_display_name}`}
-            kind="primary"
-            onPress={run(() => promoteNextBench(event.id))}
-          />
-        </Card>
-      )}
+        {openSpot && (
+          <StackCard tone="now">
+            <Text style={s.cardTitle}>A spot opened up</Text>
+            <Text style={s.status}>
+              {bench[0].invitee_display_name} is first on the bench. Invite them below.
+            </Text>
+          </StackCard>
+        )}
+
+        <StackCard tone="plain" last={!bench.length}>
+          <View style={s.cardHead}>
+            <Text style={s.cardTitle}>Primary</Text>
+            <Text style={s.status}>
+              {accepted.length} of {roster.length} accepted
+            </Text>
+          </View>
+          <View style={s.people}>
+            <View style={s.person}>
+              <Avatar name="You" />
+              <View style={{ flex: 1 }}>
+                <Text style={s.name}>You</Text>
+                <Text style={s.status}>Owner</Text>
+              </View>
+            </View>
+            {roster.map(person)}
+          </View>
+          {!bench.length && textButton && <View style={s.actions}>{textButton}</View>}
+          <Text style={s.status}>Tap someone to share their invite link.</Text>
+        </StackCard>
+
+        {bench.length > 0 && (
+          <StackCard tone="next" last>
+            <View style={s.cardHead}>
+              <Text style={s.cardTitle}>Bench</Text>
+              <Text style={s.status}>{bench.length} waiting</Text>
+            </View>
+            <View style={s.people}>{bench.map(person)}</View>
+            <View style={s.actions}>
+              <Button
+                label={`Invite ${bench[0].invitee_display_name}`}
+                kind="outline"
+                onPress={run(() => promoteNextBench(event.id))}
+                style={s.grow}
+              />
+              {textButton}
+            </View>
+          </StackCard>
+        )}
+      </View>
 
       <SaveAsSquad event={event} accepted={accepted} />
-
-      <Card>
-        <Label>Attendees</Label>
-        {canText && textable.length > 0 && (
-          <Button
-            label={`Text ${textable.length} pending invite${textable.length > 1 ? 's' : ''}`}
-            kind="primary"
-            onPress={() => void textAll().catch((e: Error) => setMsg(e.message))}
-          />
-        )}
-        <View style={s.person}>
-          <Avatar name="You" />
-          <View style={{ flex: 1, gap: 4 }}>
-            <Text style={s.name}>You</Text>
-            <Text style={s.muted}>Host</Text>
-          </View>
-        </View>
-        {roster.map((i) => {
-          const [label, tone] = STATUS[i.rsvp_status];
-          return (
-            <View key={i.id} style={s.person}>
-              <Avatar name={i.invitee_display_name} />
-              <View style={{ flex: 1, gap: 4 }}>
-                <Text style={s.name}>{i.invitee_display_name}</Text>
-                <Chip label={label} tone={tone} />
-              </View>
-              <Button
-                label="Share link"
-                kind="ghost"
-                onPress={() => share(i)}
-                accessibilityLabel={`Share invite link with ${i.invitee_display_name}`}
-              />
-            </View>
-          );
-        })}
-      </Card>
-
-      {bench.length > 0 && (
-        <Card>
-          <Label>Bench standbys</Label>
-          {bench.map((i, n) => (
-            <View key={i.id} style={s.person}>
-              <Text style={s.rank}>#{n + 1}</Text>
-              <Avatar name={i.invitee_display_name} />
-              <Text style={[s.name, { flex: 1 }]}>{i.invitee_display_name}</Text>
-              {n === 0 && <Button label="Invite" onPress={run(() => promoteNextBench(event.id))} />}
-            </View>
-          ))}
-        </Card>
-      )}
-    </ScrollView>
+    </Frame>
   );
 }
 
@@ -270,7 +318,7 @@ function SaveAsSquad({ event, accepted }: { event: Event; accepted: Invite[] }) 
 
   return (
     <Card>
-      <Text style={s.alertTitle}>Save these {accepted.length} players as a squad?</Text>
+      <Text style={s.cardTitle}>Save these {accepted.length} players as a squad?</Text>
       {state === 'idle' ? (
         <Button label="Save" kind="primary" onPress={() => setState('naming')} />
       ) : (
@@ -291,18 +339,36 @@ function SaveAsSquad({ event, accepted }: { event: Event; accepted: Invite[] }) 
 }
 
 const useStyles = makeStyles((t) => ({
-  pad: { padding: 16, gap: 12, paddingBottom: 40 },
-  title: { fontSize: 24, fontWeight: '600', color: t.text },
-  when: { fontSize: 15, color: t.muted, ...tabular },
-  muted: { fontSize: 14, color: t.muted },
+  pad: { padding: 12, gap: 12, paddingBottom: 40 },
+  back: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: 4,
+    minHeight: 44,
+    paddingLeft: 12,
+    paddingRight: 18,
+    borderRadius: 22,
+    backgroundColor: t.card,
+  },
+  title: { fontSize: 34, letterSpacing: -0.8, color: t.text, marginTop: 8 },
+  muted: { fontSize: 15, color: t.muted, ...tabular },
   error: { fontSize: 14, color: t.danger },
-  // Needs-attention cards: amber hairline on the normal surface, like Today's check-in card.
-  alert: { borderColor: t.retry },
-  alertBody: { fontSize: 14, color: t.text },
-  alertTitle: { fontSize: 17, fontWeight: '600', color: t.text },
-  quorum: { fontSize: 24, fontWeight: '500', color: t.text, ...tabular },
-  quorumNote: { fontSize: 15, fontWeight: '400', color: t.muted },
-  person: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 48 },
-  name: { fontSize: 16, fontWeight: '500', color: t.text },
-  rank: { width: 28, fontSize: 15, fontWeight: '500', color: t.muted, ...tabular },
+  askRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 12 },
+  time: { fontSize: 34, letterSpacing: -0.8, color: t.text, ...tabular },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  grow: { flexGrow: 1 },
+  cardHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' },
+  cardTitle: { fontSize: 17, fontWeight: '500', color: t.text },
+  people: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 8 },
+  person: {
+    width: '50%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    minHeight: 48,
+    paddingRight: 8,
+  },
+  name: { fontSize: 15, fontWeight: '500', color: t.text },
+  status: { fontSize: 13, color: t.text, ...tabular },
 }));

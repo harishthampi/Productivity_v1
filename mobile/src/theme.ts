@@ -1,80 +1,38 @@
-// Two themes from the design spec: "Clarity & Momentum" (light) and "Obsidian Amber" (dark).
-// Text-on-color pairs are picked for WCAG AA (≥4.5:1); the raw accent hues are used for fills, borders and icons.
+// One dark theme: black background, warm gradient cards, cream main buttons.
+// Text-on-color pairs are picked for WCAG AA (≥4.5:1).
 import { useMemo } from 'react';
-import { StyleSheet, useColorScheme } from 'react-native';
+import { StyleSheet } from 'react-native';
 
-export const light = {
-  dark: false,
-  bg: '#F8F9FA',
-  bgTint: '#EFF4FF',
-  card: '#FFFFFF',
-  border: 'rgba(15, 23, 42, 0.14)', // inputs, buttons, dividers
-  glassEdge: 'rgba(15, 23, 42, 0.08)', // hairline around cards
-  shadow: '0 1px 2px rgba(15, 23, 42, 0.06)',
-  text: '#0F172A',
-  muted: '#526075', // darker than slate-500 so it stays >=4.5:1 on bg
-  inactive: '#CBD5E1',
-  primary: '#2563EB', // Cobalt
-  onPrimary: '#FFFFFF',
-  primarySoft: '#DBEAFE',
-  primaryText: '#1D4ED8', // cobalt text on primarySoft (4.24:1 → 6:1)
-  success: '#16A34A', // Calm Emerald
-  successText: '#15803D',
-  successSoft: '#DCFCE7',
-  retry: '#D97706', // Warm Amber
-  retryText: '#B45309',
-  retrySoft: '#FEF3C7',
-  missed: '#64748B', // Muted Slate, non-punitive
-  missedText: '#475569',
-  missedSoft: '#F1F5F9',
-  danger: '#B91C1C', // only for destructive account actions
-  scrim: 'rgba(15, 23, 42, 0.4)',
+const theme = {
+  bg: '#000000',
+  card: '#1C1C1E',
+  border: 'rgba(255, 255, 255, 0.16)',
+  text: '#F7F4F1',
+  muted: '#A8A29C',
+  inactive: '#3A3633',
+  primary: '#E8E4DF', // cream: main buttons and selected options
+  onPrimary: '#16120F',
+  accent: '#E8976A', // small highlights on black
+  afternoon: '#B0703E', // middle profile ring
+  avatar: '#4A372C',
+  danger: '#F87171', // only for errors and destructive account actions
+  // Card gradients, top-left to bottom-right.
+  now: ['#B4532B', '#6E2A20'] as const, // needs you now
+  next: ['#8A5523', '#4F2F1B'] as const,
+  later: ['#5A4536', '#33261F'] as const,
+  plain: ['#2B2B30', '#1F1F22'] as const,
+  done: ['#1D1D1F', '#18181A'] as const, // finished
 };
+export type Theme = typeof theme;
+export type CardTone = 'now' | 'next' | 'later' | 'plain' | 'done';
 
-export type Theme = typeof light;
-
-export const dark: Theme = {
-  dark: true,
-  bg: '#0E0E12', // Pitch obsidian
-  bgTint: '#16161B',
-  card: '#17171C', // one surface step above bg: depth from steps, not shadows
-  border: 'rgba(255, 255, 255, 0.14)',
-  glassEdge: 'rgba(255, 255, 255, 0.08)',
-  shadow: '0 1px 2px rgba(0, 0, 0, 0.3)',
-  text: '#F4F4F5',
-  muted: '#A1A1AA',
-  inactive: '#39393D',
-  primary: '#F97316', // Ember amber
-  onPrimary: '#0E0E12', // white on #F97316 is only 2.8:1
-  primarySoft: '#2A1A10',
-  primaryText: '#F97316',
-  success: '#10B981',
-  successText: '#34D399',
-  successSoft: '#0F2A20',
-  retry: '#FBBF24', // a yellower amber so it doesn't read as the brand accent
-  retryText: '#FBBF24',
-  retrySoft: '#2A2210',
-  missed: '#A1A1AA',
-  missedText: '#A1A1AA',
-  missedSoft: '#1C1C21',
-  danger: '#F87171',
-  scrim: 'rgba(0, 0, 0, 0.6)',
-};
-
-export const radius = 16;
-
-/** Card surface: solid fill, hairline edge, small neutral shadow. */
-export const glass = (t: Theme) => ({
-  backgroundColor: t.card,
-  borderColor: t.glassEdge,
-  boxShadow: t.shadow,
-});
+export const radius = 24;
 
 /** Screen background. */
 export const backdrop = (t: Theme) => ({ backgroundColor: t.bg });
 export const tabular = { fontVariant: ['tabular-nums' as const] };
 
-export const useTheme = (): Theme => (useColorScheme() === 'dark' ? dark : light);
+export const useTheme = (): Theme => theme;
 
 /** `const useStyles = makeStyles((t) => ({ ... }))`, then `const s = useStyles()` inside a component. */
 // Same generic shape as StyleSheet.create, so style literals keep their narrow types.

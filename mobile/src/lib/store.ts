@@ -2,7 +2,6 @@ import 'expo-sqlite/localStorage/install';
 import * as Crypto from 'expo-crypto';
 import { useSyncExternalStore } from 'react';
 import {
-  computeStats,
   createTask,
   DEFAULT_CHECKIN_DELAY_MINS,
   editTask,
@@ -16,6 +15,7 @@ import {
   type TaskInput,
 } from '../core/tasks';
 import { enqueue, flush, type Mutation } from '../core/queue';
+import { sendable, undoAnswer, type Held } from '../core/undo';
 import { cancelTaskAlerts, scheduleSnoozeAlert, scheduleTaskAlerts } from './notifications';
 import { pull, send, supabase } from './sync';
 
@@ -69,7 +69,6 @@ const subscribe = (l: () => void) => {
 export const useStore = <T>(select: (s: State) => T): T =>
   useSyncExternalStore(subscribe, () => select(state));
 export const getTask = (id: string) => state.tasks.find((t) => t.id === id);
-export const getStats = () => computeStats(state.logs);
 export const getSettings = () => state.settings;
 export const pendingSyncCount = () => state.queue.length;
 export const getSnoozes = () => state.snoozes;
@@ -95,17 +94,52 @@ const insertLog = (l: AttemptLog): Mutation => ({
 export const setOnboarded = () =>
   set({ ...state, settings: { ...state.settings, onboarded: true } });
 
+// ─── Undo ───
+const UNDO_MS = 10_000;
+// Memory only: if the app is killed, the saved answer simply uploads on the next start.
+let held: Held | null = null;
+let heldTimer: ReturnType<typeof setTimeout> | undefined;
+
+function hold(next: Held | null) {
+  clearTimeout(heldTimer);
+  held = next;
+  if (next) heldTimer = setTimeout(releaseHeld, UNDO_MS);
+}
+
+/** The answer that can still be undone, if any. */
+export const useHeld = () => useSyncExternalStore(subscribe, () => held);
+
+/** Ends the undo window and uploads the answer. Also called when the app goes to the background. */
+export function releaseHeld() {
+  if (!held) return;
+  hold(null);
+  listeners.forEach((l) => l());
+  void syncNow();
+}
+
+export function undoLastAnswer() {
+  if (!held) return;
+  const { before } = held;
+  const next = { ...state, ...undoAnswer(state, held) };
+  hold(null);
+  set(next);
+  void scheduleTaskAlerts(before);
+  void syncNow(true);
+}
+
 let account = 0; // bumped when the account changes, so a download still in flight for the old one is ignored
 
 /** Sign-out / account deletion: forget everything on this device. The next person starts at the welcome screen. */
 export const wipeLocal = () => {
   account++;
+  hold(null);
   set({ ...EMPTY, settings: { ...EMPTY.settings } });
 };
 
 /** Switched to a different account: new ids (old ones belong to the previous account) and a full re-upload. */
 export function adoptForNewAccount() {
   account++;
+  hold(null);
   const { tasks, logs } = rekeyLocalData(state.tasks, state.logs, uuid);
   let queue: Mutation[] = [];
   for (const t of tasks) queue = enqueue(queue, upsertTask(t));
@@ -127,6 +161,7 @@ export function updateTask(id: string, input: TaskInput): Task {
   const old = getTask(id);
   if (!old) throw new Error('Task not found');
   const task = editTask(old, input);
+  if (held?.before.id === id) hold(null); // undoing now would throw away this edit
   set({
     ...state,
     tasks: replace(state.tasks, task),
@@ -138,6 +173,7 @@ export function updateTask(id: string, input: TaskInput): Task {
 }
 
 export function deleteTask(id: string) {
+  if (held?.before.id === id) hold(null);
   set({
     ...state,
     tasks: state.tasks.filter((t) => t.id !== id),
@@ -153,11 +189,13 @@ export function resolveTask(id: string, action: CheckinAction, retryAt?: Date, a
   const old = getTask(id);
   if (!old) throw new Error('Task not found');
   const { task, log } = resolveCheckin(old, action, new Date(), uuid(), retryAt, auto);
+  const upsert = upsertTask(task);
+  if (!auto) hold({ before: old, log, keys: [upsert.key, log.idempotency_key] });
   set({
     ...state,
     tasks: replace(state.tasks, task),
     logs: [...state.logs, log],
-    queue: enqueue(enqueue(state.queue, upsertTask(task)), insertLog(log)),
+    queue: enqueue(enqueue(state.queue, upsert), insertLog(log)),
   });
   void scheduleTaskAlerts(task); // terminal → cancels; retry → schedules the new T and T+delay
   void syncNow();
@@ -174,7 +212,7 @@ const taskIdOf = (m: Mutation) =>
   (m.op === 'insert_log' ? m.payload.task_id : m.payload.id) as string;
 
 async function syncOnce(download: boolean) {
-  const snapshot = state.queue;
+  const snapshot = sendable(state.queue, held);
   const left = await flush(snapshot, send);
   const sent = new Set(snapshot.slice(0, snapshot.length - left.length).map((m) => m.key));
   if (sent.size) set({ ...state, queue: state.queue.filter((m) => !sent.has(m.key)) });

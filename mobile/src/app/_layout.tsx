@@ -1,6 +1,6 @@
 import * as Network from 'expo-network';
 import * as Notifications from 'expo-notifications';
-import { DarkTheme, DefaultTheme, router, Stack, ThemeProvider } from 'expo-router';
+import { DarkTheme, router, Stack, ThemeProvider } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 import { AppState, Platform } from 'react-native';
@@ -18,6 +18,7 @@ import {
   getSnoozes,
   getTask,
   reconcileExpired,
+  releaseHeld,
   resolveTask,
   syncNow,
 } from '../lib/store';
@@ -42,12 +43,9 @@ function handleResponse(r: Notifications.NotificationResponse) {
   const action = r.actionIdentifier;
   if (action === ACTIONS.complete || action === ACTIONS.miss) {
     if (!isTerminal(task)) resolveTask(task.id, action === ACTIONS.complete ? 'complete' : 'miss');
-    router.push({ pathname: '/task/[id]/checkin', params: { id: task.id, done: '1' } });
+    router.dismissTo('/'); // Today shows the answer, with Undo
   } else {
-    router.push({
-      pathname: '/task/[id]/checkin',
-      params: { id: task.id, retry: action === ACTIONS.retry ? '1' : '' },
-    });
+    router.push({ pathname: '/task/[id]/checkin', params: { id: task.id } });
   }
 }
 
@@ -77,11 +75,10 @@ async function onForeground() {
 
 export default function RootLayout() {
   const t = useTheme();
-  const base = t.dark ? DarkTheme : DefaultTheme;
   const navTheme = {
-    ...base,
+    ...DarkTheme,
     colors: {
-      ...base.colors,
+      ...DarkTheme.colors,
       primary: t.primary,
       background: t.bg,
       card: t.bg,
@@ -99,6 +96,7 @@ export default function RootLayout() {
     const sub = Notifications.addNotificationResponseReceivedListener(handleResponse);
     const app = AppState.addEventListener('change', (s) => {
       if (s === 'active') void onForeground();
+      if (s === 'background') releaseHeld(); // upload now; the phone may not wake the app again
     });
     let online = true;
     const net = Network.addNetworkStateListener((s) => {
@@ -115,22 +113,16 @@ export default function RootLayout() {
 
   return (
     <ThemeProvider value={navTheme}>
-      <StatusBar style="auto" />
+      <StatusBar style="light" />
       <Stack screenOptions={{ contentStyle: backdrop(t), headerShadowVisible: false }}>
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen name="task/[id]/edit" options={{ presentation: 'modal', title: 'Task' }} />
         <Stack.Screen
           name="task/[id]/checkin"
-          options={{
-            presentation: 'formSheet',
-            headerShown: false,
-            sheetGrabberVisible: true,
-            sheetAllowedDetents: [0.92],
-            sheetCornerRadius: 24,
-          }}
+          options={{ presentation: 'fullScreenModal', headerShown: false }}
         />
         <Stack.Screen name="event/new" options={{ presentation: 'modal', title: 'New Activity' }} />
-        <Stack.Screen name="event/[id]" options={{ title: 'Event' }} />
+        <Stack.Screen name="event/[id]" options={{ headerShown: false }} />
         <Stack.Screen name="squad/[id]" options={{ presentation: 'modal', title: 'Squad' }} />
         <Stack.Screen name="e/[token]" options={{ title: 'Invite' }} />
         <Stack.Screen name="welcome" options={{ headerShown: false, gestureEnabled: false }} />

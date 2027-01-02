@@ -8,7 +8,7 @@ import {
   type TextInputProps,
   type ViewStyle,
 } from 'react-native';
-import { glass, makeStyles, radius, tabular, useTheme, type Theme } from '../theme';
+import { makeStyles, radius, useTheme } from '../theme';
 
 export const formatWhen = (d: Date | string) =>
   new Date(d).toLocaleString([], {
@@ -26,7 +26,7 @@ export const formatTime = (d: Date | string) =>
 type ButtonProps = {
   label: string;
   onPress: () => void;
-  kind?: 'primary' | 'secondary' | 'ghost' | 'danger';
+  kind?: 'primary' | 'secondary' | 'outline' | 'ghost' | 'danger'; // outline: on gradient cards
   selected?: boolean;
   disabled?: boolean;
   style?: StyleProp<ViewStyle>;
@@ -54,6 +54,7 @@ export function Button({
       style={({ pressed }) => [
         s.btn,
         filled && s.btnFilled,
+        kind === 'outline' && s.btnOutline,
         kind === 'ghost' && s.btnGhost,
         kind === 'danger' && s.btnDanger,
         (pressed || disabled) && { opacity: pressed ? 0.75 : 0.5 },
@@ -92,26 +93,6 @@ export function Field(props: TextInputProps) {
   return <TextInput placeholderTextColor={t.muted} {...props} style={[s.input, props.style]} />;
 }
 
-// ─── Chips: status pills with a tone. Always carry text, never color alone. ───
-export type Tone = 'primary' | 'success' | 'retry' | 'missed';
-const toneColors = (t: Theme, tone: Tone) =>
-  ({
-    primary: { bg: t.primarySoft, fg: t.primaryText },
-    success: { bg: t.successSoft, fg: t.successText },
-    retry: { bg: t.retrySoft, fg: t.retryText },
-    missed: { bg: t.missedSoft, fg: t.missedText },
-  })[tone];
-
-export function Chip({ label, tone = 'missed' }: { label: string; tone?: Tone }) {
-  const s = useStyles();
-  const c = toneColors(useTheme(), tone);
-  return (
-    <View style={[s.chip, { backgroundColor: c.bg }]}>
-      <Text style={[s.chipText, { color: c.fg }]}>{label}</Text>
-    </View>
-  );
-}
-
 export function Avatar({ name, size = 36 }: { name: string; size?: number }) {
   const t = useTheme();
   const initials =
@@ -129,32 +110,12 @@ export function Avatar({ name, size = 36 }: { name: string; size?: number }) {
         width: size,
         height: size,
         borderRadius: size / 2,
-        backgroundColor: t.primarySoft,
+        backgroundColor: t.avatar,
         alignItems: 'center',
         justifyContent: 'center',
       }}
     >
-      <Text style={{ color: t.primaryText, fontWeight: '600', fontSize: size * 0.4 }}>
-        {initials}
-      </Text>
-    </View>
-  );
-}
-
-/** Thin progress bar with a rounded data end. `value` is 0..1. */
-export function Progress({ value, tone = 'primary' }: { value: number; tone?: Tone | 'brand' }) {
-  const t = useTheme();
-  const fill = tone === 'brand' || tone === 'primary' ? t.primary : toneColors(t, tone).fg;
-  return (
-    <View style={{ height: 8, borderRadius: 4, backgroundColor: t.inactive, overflow: 'hidden' }}>
-      <View
-        style={{
-          width: `${Math.max(0, Math.min(1, value)) * 100}%`,
-          height: 8,
-          borderRadius: 4,
-          backgroundColor: fill,
-        }}
-      />
+      <Text style={{ color: t.text, fontWeight: '600', fontSize: size * 0.4 }}>{initials}</Text>
     </View>
   );
 }
@@ -164,14 +125,15 @@ const useStyles = makeStyles((t) => ({
     minHeight: 48,
     paddingHorizontal: 16,
     paddingVertical: 12,
-    borderRadius: 14,
+    borderRadius: 24,
     borderWidth: 1,
-    borderColor: t.border,
-    backgroundColor: t.card,
+    borderColor: 'transparent',
+    backgroundColor: 'rgba(255, 255, 255, 0.13)', // visible on black and on every card
     alignItems: 'center',
     justifyContent: 'center',
   },
   btnFilled: { backgroundColor: t.primary, borderColor: t.primary },
+  btnOutline: { backgroundColor: 'transparent', borderColor: 'rgba(255, 255, 255, 0.45)' },
   btnGhost: { backgroundColor: 'transparent', borderColor: 'transparent' },
   btnDanger: { borderColor: t.danger },
   btnText: { fontSize: 16, fontWeight: '600', color: t.text },
@@ -179,9 +141,8 @@ const useStyles = makeStyles((t) => ({
   btnTextGhost: { color: t.muted, fontWeight: '500' },
   btnTextDanger: { color: t.danger },
   card: {
-    borderWidth: 1,
     borderRadius: radius,
-    ...glass(t),
+    backgroundColor: t.card,
     padding: 16,
     gap: 12,
   },
@@ -195,6 +156,4 @@ const useStyles = makeStyles((t) => ({
     backgroundColor: t.card,
     color: t.text,
   },
-  chip: { alignSelf: 'flex-start', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999 },
-  chipText: { fontSize: 13, fontWeight: '500', ...tabular },
 }));

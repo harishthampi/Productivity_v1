@@ -1,126 +1,187 @@
+import * as Haptics from 'expo-haptics';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { ScrollView, Text, View } from 'react-native';
-import { Celebration } from '../../../components/Celebration';
+import { Pressable, ScrollView, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { DateTimeField } from '../../../components/DateTimeField';
-import { Button, Card, formatTime, formatWhen } from '../../../components/ui';
-import { isTerminal, retryPresets } from '../../../core/tasks';
-import { getStats, resolveTask, useStore } from '../../../lib/store';
+import { RoundButton, StackCard } from '../../../components/stack';
+import { Button, formatTime, formatWhen } from '../../../components/ui';
+import { sameDay } from '../../../core/day';
+import { computeStats, isTerminal, retryPresets } from '../../../core/tasks';
+import { resolveTask, undoLastAnswer, useHeld, useStore } from '../../../lib/store';
 import { makeStyles, tabular } from '../../../theme';
 
 const close = () => (router.canGoBack() ? router.back() : router.replace('/'));
-const LONG_LABEL: Record<string, string> = {
-  '+1 hr': '+1 hour',
-  '+3 hrs': '+3 hours',
-  'Tomorrow 10:00 AM': 'Tomorrow',
-};
+const PRESETS = [
+  { label: 'In 1 hour', tone: 'now' },
+  { label: 'In 3 hours', tone: 'next' },
+  { label: 'Tomorrow', tone: 'later' },
+] as const;
 
-export default function CheckinSheet() {
+export default function Checkin() {
   const s = useStyles();
-  const { id, done } = useLocalSearchParams<{ id: string; done?: string; retry?: string }>();
+  const { id } = useLocalSearchParams<{ id: string }>();
   const task = useStore((st) => st.tasks.find((t) => t.id === id));
-  const [celebrate, setCelebrate] = useState(done === '1' && task?.status === 'completed');
-  const [presets] = useState(() => retryPresets(new Date()));
-  const [choice, setChoice] = useState<number | 'custom'>(0);
+  const logs = useStore((st) => st.logs);
+  const held = useHeld();
+  const [times] = useState(() => retryPresets(new Date()).map((p) => p.at));
+  const [picking, setPicking] = useState(false);
   const [custom, setCustom] = useState(() => new Date(Date.now() + 60 * 60_000));
+  const [moved, setMoved] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [openedAt] = useState(() => Date.now());
 
-  if (!task) return <Text style={[s.sub, s.pad]}>Task not found.</Text>;
-  if (celebrate) return <Celebration stats={getStats()} onDone={close} />;
-
-  if (isTerminal(task)) {
-    return (
-      <View style={[s.pad, { gap: 12 }]}>
-        <Text style={s.title}>{task.title}</Text>
-        <Text style={s.sub}>{task.status === 'completed' ? 'Completed' : 'Logged as missed'}</Text>
-        <Button label="Close" kind="primary" onPress={close} />
-      </View>
-    );
-  }
-
-  const act = (fn: () => void) => {
+  const act = (fn: () => void) => () => {
     try {
       fn();
+      setError(null);
     } catch (e) {
       setError((e as Error).message);
     }
   };
-  const retryTime = choice === 'custom' ? custom : presets[choice].at;
+  const retry = (at: Date) => act(() => (resolveTask(id, 'retry', at), setMoved(true)));
+  const streak = computeStats(logs).streak;
 
-  const elapsed = Math.round((openedAt - Date.parse(task.scheduled_at)) / 60_000);
-  const context =
-    elapsed >= 0
-      ? `Scheduled ${formatTime(task.scheduled_at)} · ${elapsed} min ago`
-      : `Starts at ${formatTime(task.scheduled_at)}`;
+  const body = () => {
+    if (!task) return <Text style={s.sub}>Task not found.</Text>;
+    if (isTerminal(task)) {
+      return (
+        <>
+          <Text style={s.title}>{task.title}</Text>
+          <Text style={s.sub}>{task.status === 'completed' ? 'Done' : 'Marked as missed'}</Text>
+        </>
+      );
+    }
+    if (moved) {
+      const at = new Date(task.scheduled_at);
+      return (
+        <View accessibilityLiveRegion="polite" style={{ gap: 12 }}>
+          <Text style={s.title} accessibilityRole="header">
+            We’ll ask again {sameDay(at, new Date()) ? `at ${formatTime(at)}` : formatWhen(at)}
+          </Text>
+          <Text style={s.sub}>{task.title} stays open until then.</Text>
+        </View>
+      );
+    }
+    return (
+      <>
+        <Text style={s.title} accessibilityRole="header">
+          When should we ask again?
+        </Text>
+        <Text style={s.sub}>
+          {task.title}, {formatTime(task.scheduled_at)}
+          {streak > 1 ? `\nYou’ve been on time ${streak} times in a row.` : ''}
+        </Text>
+        <View style={{ marginTop: 12 }}>
+          {PRESETS.map((p, i) => (
+            <Pressable
+              key={p.label}
+              accessibilityRole="button"
+              accessibilityLabel={`${p.label}, ${formatTime(times[i])}`}
+              onPress={retry(times[i])}
+            >
+              <StackCard tone={p.tone} style={s.option}>
+                <Text style={s.optionLabel}>{p.label}</Text>
+                <Text style={s.optionTime}>{formatTime(times[i])}</Text>
+              </StackCard>
+            </Pressable>
+          ))}
+          <StackCard tone="plain" last>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ expanded: picking }}
+              onPress={() => setPicking(!picking)}
+              style={s.another}
+            >
+              <Text style={s.optionLabel}>Another time</Text>
+              <Text style={s.optionTime}>Pick</Text>
+            </Pressable>
+            {picking && (
+              <View style={{ gap: 12 }}>
+                <View style={{ alignItems: 'flex-start' }}>
+                  <DateTimeField value={custom} onChange={setCustom} />
+                </View>
+                <Button
+                  label={`Ask again ${formatWhen(custom)}`}
+                  kind="primary"
+                  onPress={retry(custom)}
+                />
+              </View>
+            )}
+          </StackCard>
+        </View>
+      </>
+    );
+  };
+
+  const footer = () => {
+    if (!task || isTerminal(task))
+      return <Button label="Close" kind="primary" onPress={close} style={{ flex: 1 }} />;
+    if (moved)
+      return (
+        <>
+          {held?.before.id === id && (
+            <Button
+              label="Undo"
+              onPress={() => (undoLastAnswer(), setMoved(false))}
+              style={{ flex: 2 }}
+            />
+          )}
+          <Button label="Back to Today" kind="primary" onPress={close} style={{ flex: 3 }} />
+        </>
+      );
+    return (
+      <>
+        <Button
+          label="It’s done"
+          kind="primary"
+          onPress={act(() => {
+            resolveTask(id, 'complete');
+            void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(
+              () => {},
+            );
+            close();
+          })}
+          style={{ flex: 1 }}
+        />
+        <Button
+          label="Mark as missed"
+          onPress={act(() => (resolveTask(id, 'miss'), close()))}
+          style={{ flex: 1 }}
+        />
+      </>
+    );
+  };
 
   return (
-    <ScrollView contentContainerStyle={[s.pad, { gap: 16 }]} keyboardShouldPersistTaps="handled">
-      <Text style={s.context}>{context}</Text>
-      <Text style={s.title} accessibilityRole="header">
-        Did you complete “{task.title}”?
-      </Text>
-
-      <Button
-        label="Yes, completed"
-        kind="primary"
-        onPress={() => act(() => (resolveTask(task.id, 'complete'), setCelebrate(true)))}
-      />
-
-      <Card>
-        <Text style={s.trayTitle}>Retry later</Text>
-        <View style={s.chips}>
-          {presets.map((p, i) => (
-            <Button
-              key={p.label}
-              label={`${LONG_LABEL[p.label]} (${formatTime(p.at)})`}
-              selected={choice === i}
-              onPress={() => setChoice(i)}
-              style={s.chip}
-            />
-          ))}
-          <Button
-            label="Custom"
-            selected={choice === 'custom'}
-            onPress={() => setChoice('custom')}
-            style={s.chip}
-          />
-        </View>
-        {choice === 'custom' && (
-          <View style={{ alignItems: 'flex-start' }}>
-            <DateTimeField value={custom} onChange={setCustom} />
-          </View>
+    <SafeAreaView style={s.screen}>
+      <ScrollView contentContainerStyle={s.pad} keyboardShouldPersistTaps="handled">
+        <RoundButton icon="close" label="Close" onPress={close} />
+        {body()}
+        {error && (
+          <Text style={s.error} accessibilityLiveRegion="assertive">
+            {error}
+          </Text>
         )}
-        <Button
-          label={`Retry at ${formatWhen(retryTime)}`}
-          onPress={() => act(() => (resolveTask(task.id, 'retry', retryTime), close()))}
-        />
-      </Card>
-
-      {error && (
-        <Text style={s.error} accessibilityLiveRegion="assertive">
-          {error}
-        </Text>
-      )}
-
-      <Button
-        label="Mark missed"
-        kind="ghost"
-        onPress={() => act(() => (resolveTask(task.id, 'miss'), close()))}
-      />
-      <Text style={s.fine}>Missed tasks help pace your future plans</Text>
-    </ScrollView>
+      </ScrollView>
+      <View style={s.footer}>{footer()}</View>
+    </SafeAreaView>
   );
 }
 
 const useStyles = makeStyles((t) => ({
-  pad: { padding: 24, paddingTop: 32, paddingBottom: 40 },
-  context: { fontSize: 14, fontWeight: '500', color: t.muted, ...tabular },
-  title: { fontSize: 24, fontWeight: '600', color: t.text },
-  sub: { fontSize: 16, lineHeight: 24, color: t.muted },
-  trayTitle: { fontSize: 17, fontWeight: '600', color: t.text },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  chip: { minHeight: 40, paddingVertical: 8, paddingHorizontal: 12, ...tabular },
-  error: { color: t.danger, fontSize: 15 },
-  fine: { fontSize: 13, color: t.muted, textAlign: 'center' },
+  screen: { flex: 1, backgroundColor: t.bg },
+  pad: { padding: 12, gap: 12 },
+  title: { fontSize: 34, letterSpacing: -0.8, color: t.text, marginTop: 12, marginHorizontal: 4 },
+  sub: { fontSize: 15, lineHeight: 21, color: t.muted, marginHorizontal: 4, ...tabular },
+  option: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  optionLabel: { fontSize: 16, fontWeight: '500', color: t.text },
+  optionTime: { fontSize: 26, letterSpacing: -0.5, color: t.text, ...tabular },
+  another: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    minHeight: 44,
+  },
+  error: { fontSize: 15, color: t.danger, marginHorizontal: 4 },
+  footer: { flexDirection: 'row', gap: 8, padding: 12 },
 }));

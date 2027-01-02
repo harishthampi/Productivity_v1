@@ -1,8 +1,12 @@
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Avatar, Button, Card, Chip, formatTime, formatWhen, type Tone } from '../../components/ui';
+import { Icon, ProfileButton, RoundButton, TopNav } from '../../components/stack';
+import { Button, Card, formatTime } from '../../components/ui';
+import { addDays, sameDay, weekOf } from '../../core/day';
+import { useShownName } from '../../lib/auth';
 import {
   backendReady,
   listEvents,
@@ -13,23 +17,27 @@ import {
   type RsvpStatus,
   type Squad,
 } from '../../lib/social';
-import { makeStyles, tabular } from '../../theme';
+import { makeStyles, tabular, useTheme } from '../../theme';
 
-const MY_RSVP: Record<RsvpStatus, [string, Tone]> = {
-  bench: ['Bench', 'missed'],
-  invited: ['Awaiting your reply', 'retry'],
-  accepted: ['Going', 'success'],
-  declined: ['Declined', 'missed'],
-  time_change_requested: ['You asked for a new time', 'retry'],
+const MY_RSVP: Record<RsvpStatus, string> = {
+  bench: 'You’re on the bench',
+  invited: 'Waiting for your reply',
+  accepted: 'You’re going',
+  declined: 'You declined',
+  time_change_requested: 'You asked for a new time',
 };
+type Plan = Event & { invites?: Invite[]; myInvite?: Invite };
 
 const openEvent = (id: string) => router.push({ pathname: '/event/[id]', params: { id } });
+const newPlan = () => router.push('/event/new');
 
 export default function Plans() {
   const s = useStyles();
-  const [tab, setTab] = useState<'plans' | 'squads'>('plans');
+  const t = useTheme();
+  const name = useShownName();
   const events = useLive(listEvents);
   const squads = useLive(listSquads);
+  const [picked, setPicked] = useState<Date | null>(null);
   const { refresh: refreshEvents } = events;
   const { refresh: refreshSquads } = squads;
   useFocusEffect(
@@ -40,14 +48,27 @@ export default function Plans() {
     }, [refreshEvents, refreshSquads]),
   );
 
+  const header = (
+    <>
+      <View style={s.identity}>
+        <ProfileButton name={name} />
+        <View style={{ flex: 1 }}>
+          <Text style={s.small}>Hello</Text>
+          <Text style={s.name}>{name}</Text>
+        </View>
+      </View>
+      <TopNav active="plans" addLabel="New plan" onAdd={newPlan} />
+    </>
+  );
+
   if (!backendReady) {
     return (
-      <SafeAreaView edges={['top']} style={s.screen}>
+      <SafeAreaView edges={['top']} style={{ flex: 1 }}>
         <View style={s.content}>
-          <Text style={s.h1}>Plans</Text>
+          {header}
           <Card>
             <Text style={s.cardTitle}>Plans need a backend</Text>
-            <Text style={s.muted}>
+            <Text style={s.small}>
               Set EXPO_PUBLIC_SUPABASE_URL and EXPO_PUBLIC_SUPABASE_ANON_KEY in mobile/.env, then
               restart the app.
             </Text>
@@ -57,207 +78,229 @@ export default function Plans() {
     );
   }
 
-  const hosting = events.data?.hosting ?? [];
-  const invited = events.data?.invited ?? [];
-  const planCount = hosting.length + invited.length;
+  const plans: Plan[] = [...(events.data?.hosting ?? []), ...(events.data?.invited ?? [])].sort(
+    (a, b) => Date.parse(a.scheduled_at) - Date.parse(b.scheduled_at),
+  );
+  const at = (p: Plan) => new Date(p.scheduled_at);
+  const today = new Date();
+  // Open on the next day that has a plan, so a plan next week isn't hidden behind an empty today.
+  const upcoming = plans.find((p) => at(p) >= addDays(today, 0));
+  const day = picked ?? (upcoming ? at(upcoming) : today);
+  const shown = plans.filter((p) => sameDay(at(p), day));
+  const later = plans.filter((p) => at(p) >= addDays(day, 1));
+  const dayName = sameDay(day, today) ? 'today' : day.toLocaleDateString([], { weekday: 'long' });
+  const on = dayName === 'today' ? 'today' : `on ${dayName}`;
   const error = events.error ?? squads.error;
 
   return (
-    <SafeAreaView edges={['top']} style={s.screen}>
+    <SafeAreaView edges={['top']} style={{ flex: 1 }}>
       <ScrollView contentContainerStyle={s.content}>
-        <View style={s.headerRow}>
-          <Text style={s.h1}>Plans</Text>
-          <Button
-            label="New plan"
-            kind="primary"
-            onPress={() => router.push('/event/new')}
-            style={s.headerBtn}
-          />
-        </View>
-
-        <View style={s.segment} accessibilityRole="tablist">
-          {(
-            [
-              ['plans', 'Upcoming', planCount],
-              ['squads', 'Squads', squads.data?.length ?? 0],
-            ] as const
-          ).map(([key, label, count]) => (
-            <Pressable
-              key={key}
-              accessibilityRole="tab"
-              accessibilityLabel={`${label}, ${count}`}
-              accessibilityState={{ selected: tab === key }}
-              onPress={() => setTab(key)}
-              style={[s.segBtn, tab === key && s.segBtnOn]}
-            >
-              <Text style={[s.segText, tab === key && s.segTextOn]}>
-                {label} <Text style={s.segCount}>{count}</Text>
-              </Text>
-            </Pressable>
-          ))}
-        </View>
+        {header}
+        <Text style={s.h1} accessibilityRole="header">
+          {!events.data && !error
+            ? 'Loading plans…'
+            : shown.length
+              ? `${shown.length} plan${shown.length === 1 ? '' : 's'} ${on}`
+              : `No plans ${on}`}
+        </Text>
         {error && <Text style={s.error}>{error}</Text>}
 
-        {tab === 'plans' ? (
-          <>
-            {planCount === 0 && events.data && (
-              <Text style={s.muted}>No plans yet. Start one with a squad or a few friends.</Text>
-            )}
-            {hosting.map((e) => (
-              <HostedCard key={e.id} event={e} />
-            ))}
-            {invited.length > 0 && <Text style={s.h2}>Invited</Text>}
-            {invited.map((e) => {
-              const [label, tone] = MY_RSVP[e.myInvite.rsvp_status];
+        <View style={s.columns}>
+          <View style={s.rail}>
+            <RoundButton
+              icon="up"
+              label="Previous week"
+              onPress={() => setPicked(addDays(day, -7))}
+            />
+            {weekOf(day).map((d) => {
+              const selected = sameDay(d, day);
+              const count = plans.filter((p) => sameDay(at(p), d)).length;
               return (
-                <Pressable key={e.id} accessibilityRole="button" onPress={() => openEvent(e.id)}>
-                  <Card>
-                    <Text style={s.cardTitle}>{e.title}</Text>
-                    <Text style={s.when}>{formatWhen(e.scheduled_at)}</Text>
-                    <Chip label={label} tone={tone} />
-                  </Card>
+                <Pressable
+                  key={d.toDateString()}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected }}
+                  accessibilityLabel={`${d.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })}, ${count} plan${count === 1 ? '' : 's'}`}
+                  onPress={() => setPicked(d)}
+                >
+                  <LinearGradient
+                    colors={selected ? t.now : ['transparent', 'transparent']}
+                    style={s.railDay}
+                  >
+                    {/* Days with plans are bright; empty ones are dimmed. */}
+                    <Text style={[s.railNumber, !count && !selected && s.dim]}>{d.getDate()}</Text>
+                    <Text style={[s.railName, !count && !selected && s.dim]}>
+                      {d.toLocaleDateString([], { weekday: 'short' })}
+                    </Text>
+                  </LinearGradient>
                 </Pressable>
               );
             })}
-          </>
-        ) : (
-          <>
+            <RoundButton icon="down" label="Next week" onPress={() => setPicked(addDays(day, 7))} />
+          </View>
+
+          <View style={s.main}>
+            {shown.map((p) => (
+              <PlanCard key={p.id} plan={p} />
+            ))}
+            {events.data && plans.length === 0 && (
+              <Text style={s.small}>Tap + to start one with a squad or a few friends.</Text>
+            )}
+            {later.length > 0 && (
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => setPicked(at(later[0]))}
+                style={s.squad}
+              >
+                <Text style={[s.small, { flex: 1 }]}>
+                  {later.length} later. Next: {later[0].title},{' '}
+                  {at(later[0]).toLocaleDateString([], { month: 'short', day: 'numeric' })}
+                </Text>
+                <Icon name="forward" />
+              </Pressable>
+            )}
+
+            <Text style={s.section}>Your squads</Text>
             {squads.data?.length === 0 && (
-              <Text style={s.muted}>
-                Save a group of friends you invite often, like “Badminton Doubles”.
-              </Text>
+              <Text style={s.small}>Save a group of friends you invite often.</Text>
             )}
             {squads.data?.map((sq) => (
-              <SquadCard key={sq.id} squad={sq} />
+              <SquadRow key={sq.id} squad={sq} />
             ))}
             <Button
               label="New squad"
               onPress={() => router.push({ pathname: '/squad/[id]', params: { id: 'new' } })}
             />
-          </>
-        )}
+          </View>
+        </View>
       </ScrollView>
     </SafeAreaView>
   );
 }
 
-function HostedCard({ event: e }: { event: Event & { invites: Invite[] } }) {
+function PlanCard({ plan: p }: { plan: Plan }) {
   const s = useStyles();
-  const accepted = e.invites.filter((i) => i.rsvp_status === 'accepted').length;
-  const waiting = e.invites.filter((i) => i.rsvp_status === 'invited').length;
-  const bench = e.invites.filter((i) => i.rsvp_status === 'bench').length;
-  const changes = e.invites.filter((i) => i.rsvp_status === 'time_change_requested');
-  const target = e.max_spots ?? e.min_accepted_quorum;
-  const full = target != null && accepted >= target;
+  const t = useTheme();
+  const invites = p.invites ?? [];
+  const going = invites.filter((i) => i.rsvp_status === 'accepted').length;
+  const changes = invites.filter((i) => i.rsvp_status === 'time_change_requested');
+  const target = p.max_spots ?? p.min_accepted_quorum;
+  const status = p.myInvite
+    ? MY_RSVP[p.myInvite.rsvp_status]
+    : target
+      ? `${going} of ${target} spots filled`
+      : `${going} going`;
+  const ask =
+    changes.length > 1
+      ? `${changes.length} people asked for a new time`
+      : changes[0] &&
+        `${changes[0].invitee_display_name} asked for ${changes[0].proposed_times.map((x) => formatTime(x)).join(' or ')}`;
 
   return (
-    <Pressable accessibilityRole="button" onPress={() => openEvent(e.id)}>
-      <Card>
-        <Text style={s.cardTitle}>{e.title}</Text>
-        <Text style={s.when}>{formatWhen(e.scheduled_at)}</Text>
-        <View style={s.chips}>
-          {changes.length > 0 ? (
-            <Chip
-              label={changes.length > 1 ? `${changes.length} time changes` : 'Time change'}
-              tone="retry"
-            />
-          ) : (
-            full && <Chip label="Full" tone="success" />
-          )}
-          <Text style={s.when}>
-            {accepted}
-            {target ? ` of ${target}` : ''} going{waiting ? ` · ${waiting} waiting` : ''}
-          </Text>
-        </View>
-        {(changes[0] || bench > 0) && (
-          <Text style={s.muted}>
-            {changes[0]
-              ? `${changes[0].invitee_display_name} proposed ${changes[0].proposed_times.map((p) => formatTime(p)).join(' or ')}`
-              : ''}
-            {changes[0] && bench ? ' · ' : ''}
-            {bench ? `${bench} on the bench` : ''}
-          </Text>
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={[p.title, formatTime(p.scheduled_at), p.location_text, status, ask]
+        .filter(Boolean)
+        .join(', ')}
+      onPress={() => openEvent(p.id)}
+      style={({ pressed }) => pressed && { opacity: 0.8 }}
+    >
+      <LinearGradient colors={t.plain} style={s.plan}>
+        <Text style={s.cardTitle}>{p.title}</Text>
+        <Text style={s.small}>{[p.location_text, status].filter(Boolean).join(', ')}</Text>
+        <Text style={s.time}>{formatTime(p.scheduled_at)}</Text>
+        {!p.myInvite && !!target && target <= 12 && (
+          <View style={s.spots}>
+            {Array.from({ length: target }, (_, i) => (
+              <View key={i} style={[s.spot, i < going && s.spotOn]} />
+            ))}
+          </View>
         )}
-        {changes.length > 0 && (
-          <Button label="Review time change" onPress={() => openEvent(e.id)} />
+        {!!ask && (
+          <LinearGradient colors={t.now} style={s.ask}>
+            <Text style={s.askText}>{ask}</Text>
+            <Icon name="forward" />
+          </LinearGradient>
         )}
-      </Card>
+      </LinearGradient>
     </Pressable>
   );
 }
 
-function SquadCard({ squad }: { squad: Squad }) {
+function SquadRow({ squad }: { squad: Squad }) {
   const s = useStyles();
-  const members = [...squad.squad_members].sort((a, b) => a.sort_order - b.sort_order);
-  const primary = members.filter((m) => m.default_tier === 'primary').length;
+  const primary = squad.squad_members.filter((m) => m.default_tier === 'primary').length;
   return (
-    <Card>
-      <Text style={s.cardTitle}>{squad.name}</Text>
-      <Text style={s.muted}>
-        {primary} primary · {members.length - primary} bench
-      </Text>
-      <View style={s.roster}>
-        {members.slice(0, 8).map((m, i) => (
-          // Bench members sit dimmed; the counts above carry the same info as text.
-          <View key={m.id ?? i} style={m.default_tier !== 'primary' && s.benched}>
-            <Avatar name={m.display_name} size={32} />
-          </View>
-        ))}
-        {members.length > 8 && <Text style={s.muted}>+{members.length - 8}</Text>}
-      </View>
-      <View style={s.actions}>
-        <Button
-          label="Plan with them"
-          kind="primary"
-          onPress={() => router.push({ pathname: '/event/new', params: { squad: squad.id } })}
-          style={{ flex: 1 }}
-        />
-        <Button
-          label="Edit"
-          onPress={() => router.push({ pathname: '/squad/[id]', params: { id: squad.id } })}
-        />
-      </View>
-    </Card>
+    <View style={s.squad}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityHint="Edits the squad"
+        onPress={() => router.push({ pathname: '/squad/[id]', params: { id: squad.id } })}
+        style={s.squadName}
+      >
+        <Text style={s.cardTitle}>{squad.name}</Text>
+        <Text style={s.small}>
+          {primary} primary, {squad.squad_members.length - primary} bench
+        </Text>
+      </Pressable>
+      <Button
+        label="Plan"
+        kind="outline"
+        accessibilityLabel={`Plan with ${squad.name}`}
+        onPress={() => router.push({ pathname: '/event/new', params: { squad: squad.id } })}
+      />
+    </View>
   );
 }
 
 const useStyles = makeStyles((t) => ({
-  screen: { flex: 1 },
-  content: { padding: 16, gap: 12, paddingBottom: 40 },
-  headerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginTop: 12,
-  },
-  h1: { fontSize: 32, fontWeight: '600', color: t.text },
-  h2: { fontSize: 20, fontWeight: '600', color: t.text, marginTop: 8 },
-  headerBtn: { minHeight: 40, paddingVertical: 8 },
-  segment: {
-    flexDirection: 'row',
-    backgroundColor: t.card,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: t.border,
-    padding: 4,
-  },
-  segBtn: {
-    flex: 1,
-    minHeight: 40,
-    borderRadius: 10,
+  content: { padding: 12, gap: 14, paddingBottom: 40 },
+  identity: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  name: { fontSize: 16, fontWeight: '500', color: t.text },
+  small: { fontSize: 14, color: t.muted, ...tabular },
+  h1: { fontSize: 34, letterSpacing: -0.8, color: t.text, marginHorizontal: 4 },
+  error: { fontSize: 14, color: t.danger },
+  columns: { flexDirection: 'row', gap: 8 },
+  // The selected day runs off the left edge of the screen.
+  rail: { width: 64, marginLeft: -12, alignItems: 'center', gap: 4 },
+  railDay: {
+    width: 64,
+    minHeight: 60,
+    borderTopRightRadius: 16,
+    borderBottomRightRadius: 16,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  segBtnOn: { backgroundColor: t.primarySoft },
-  segText: { fontSize: 14, fontWeight: '500', color: t.muted, ...tabular },
-  segTextOn: { color: t.primaryText },
-  segCount: { fontWeight: '400' },
-  cardTitle: { fontSize: 18, fontWeight: '600', color: t.text },
-  when: { fontSize: 14, color: t.muted, ...tabular },
-  muted: { fontSize: 14, color: t.muted },
-  error: { fontSize: 14, color: t.danger },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
-  roster: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' },
-  benched: { opacity: 0.45 },
-  actions: { flexDirection: 'row', gap: 8 },
+  railNumber: { fontSize: 22, fontWeight: '500', color: t.text, ...tabular },
+  railName: { fontSize: 12, color: t.text },
+  dim: { color: '#8A847E' },
+  main: { flex: 1, gap: 8 },
+  plan: { borderRadius: 24, padding: 14, gap: 6 },
+  cardTitle: { fontSize: 16, fontWeight: '500', color: t.text },
+  time: { fontSize: 24, letterSpacing: -0.5, color: t.text, ...tabular },
+  spots: { flexDirection: 'row', gap: 3, marginVertical: 4 },
+  spot: { flex: 1, height: 6, borderRadius: 3, backgroundColor: 'rgba(255, 255, 255, 0.22)' },
+  spotOn: { backgroundColor: '#FFFFFF' },
+  ask: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    minHeight: 44,
+    borderRadius: 22,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+  },
+  askText: { flex: 1, fontSize: 14, fontWeight: '500', color: t.text, ...tabular },
+  section: { fontSize: 14, color: t.text, marginTop: 8, marginLeft: 8 },
+  squad: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    minHeight: 48,
+    borderRadius: 24,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    backgroundColor: t.card,
+  },
+  squadName: { flex: 1, minHeight: 44, justifyContent: 'center' },
 }));

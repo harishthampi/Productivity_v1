@@ -2,7 +2,9 @@ import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Alert, Linking, ScrollView, Share, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Avatar, Button, Card, Field, Label, Progress } from '../../components/ui';
+import Svg, { Circle } from 'react-native-svg';
+import { StackCard, TopNav } from '../../components/stack';
+import { Avatar, Button, Card, Field, Label } from '../../components/ui';
 import {
   computeStats,
   TIME_WINDOWS,
@@ -10,7 +12,7 @@ import {
   type AttemptLog,
   type TimeWindow,
 } from '../../core/tasks';
-import { accountLabel, deleteAccount, signOut, useAuthUser } from '../../lib/auth';
+import { accountLabel, deleteAccount, signOut, useAuthUser, useShownName } from '../../lib/auth';
 import { notificationsAllowed } from '../../lib/notifications';
 import { backendReady, getMyName, setMyName } from '../../lib/social';
 import { pendingSyncCount, setDefaultCheckinDelay, useStore } from '../../lib/store';
@@ -51,6 +53,7 @@ function toCsv(logs: AttemptLog[], titles: Map<string, string>) {
 
 export default function Profile() {
   const s = useStyles();
+  const t = useTheme();
   const logs = useStore((st) => st.logs);
   const tasks = useStore((st) => st.tasks);
   const defaultDelay = useStore((st) => st.settings.defaultCheckinDelay);
@@ -58,17 +61,10 @@ export default function Profile() {
 
   const recent = logs.filter((l) => now - Date.parse(l.resolved_at) <= 30 * DAY);
   const month = computeStats(recent);
-  const attempts = month.onTime + month.late + month.retried + month.failed;
   const finals = month.onTime + month.late + month.failed;
-  const followThrough = pct(month.onTime + month.late, finals);
-
-  const allTime = computeStats(logs);
-  const lastSeven = logs
-    .filter((l) => l.outcome !== 'retried')
-    .sort((a, b) => b.resolved_at.localeCompare(a.resolved_at))
-    .slice(0, 7)
-    .reverse();
-  const { by, best } = timeWindowStats(logs);
+  const score = pct(month.onTime, finals);
+  const streak = computeStats(logs).streak;
+  const { by, best } = timeWindowStats(recent);
 
   const exportLog = () =>
     void Share.share({
@@ -76,88 +72,79 @@ export default function Profile() {
       message: toCsv(logs, new Map(tasks.map((t) => [t.id, t.title]))),
     });
 
-  const columns = [
-    { label: 'On time', n: month.onTime, note: month.late ? `+${month.late} late` : '' },
-    { label: 'Retried', n: month.retried, note: '' },
-    { label: 'Missed', n: month.failed, note: '' },
+  const totals = [
+    { label: 'on time', n: month.onTime },
+    ...(month.late ? [{ label: 'late', n: month.late }] : []),
+    { label: 'retried', n: month.retried },
+    { label: 'missed', n: month.failed },
   ];
+  const ringColor = { Morning: t.accent, Afternoon: t.afternoon, Evening: t.primary };
 
   return (
     <SafeAreaView edges={['top']} style={s.screen}>
       <ScrollView contentContainerStyle={s.content}>
-        <Text style={s.h1}>Profile</Text>
         <Identity />
+        <TopNav
+          addLabel="New task"
+          onAdd={() => router.push({ pathname: '/task/[id]/edit', params: { id: 'new' } })}
+        />
 
-        <Card>
-          <Label>Execution balance · last 30 days</Label>
-          <View style={s.gaugeRow}>
-            <Text style={s.gauge}>{finals ? `${followThrough}%` : '—'}</Text>
-            <Text style={s.gaugeLabel}>
-              overall follow-through{'\n'}
-              <Text style={s.muted}>
-                {attempts} committed block{attempts === 1 ? '' : 's'}
-              </Text>
+        <View
+          style={s.rings}
+          accessible
+          accessibilityLabel={
+            finals
+              ? `Reliability score ${score} percent over the last 30 days`
+              : 'Reliability score: no finished tasks in the last 30 days'
+          }
+        >
+          <Rings
+            rings={TIME_WINDOWS.map((w) => ({
+              color: ringColor[w],
+              value: by[w].total ? by[w].onTime / by[w].total : 0,
+            }))}
+          />
+          <View style={s.ringText}>
+            <Text style={s.score}>{finals ? `${score}%` : '–'}</Text>
+            <Text style={[s.muted, { textAlign: 'center' }]}>Reliability{'\n'}score</Text>
+          </View>
+        </View>
+        <View style={s.totals}>
+          {totals.map((c) => (
+            <Text key={c.label} style={s.muted}>
+              <Text style={s.total}>{c.n}</Text> {c.label}
             </Text>
-          </View>
-          <Progress value={finals ? followThrough / 100 : 0} tone="success" />
-          <View style={s.columns}>
-            {columns.map((c) => (
-              <View
-                key={c.label}
-                style={s.column}
-                accessible
-                accessibilityLabel={`${c.label}: ${c.n} tasks, ${pct(c.n, attempts)} percent. ${c.note}`}
-              >
-                <Text style={s.colValue}>{c.n}</Text>
-                <Text style={s.colLabel}>
-                  {c.label} · {pct(c.n, attempts)}%
-                </Text>
-                {!!c.note && <Text style={s.muted}>{c.note}</Text>}
-              </View>
-            ))}
-          </View>
-        </Card>
+          ))}
+        </View>
+        <Text style={[s.muted, { textAlign: 'center' }]}>Last 30 days</Text>
 
-        <Card>
-          <Label>Consistency streak</Label>
-          <Text style={s.streak}>
-            {allTime.streak} <Text style={s.streakUnit}>on time in a row</Text>
-          </Text>
-          <StreakDots logs={lastSeven} />
-        </Card>
-
-        <Card>
-          <Label>Time-of-day rhythm</Label>
-          {TIME_WINDOWS.map((w) => {
-            const { total, onTime } = by[w];
-            const rate = pct(onTime, total);
-            return (
-              <View
-                key={w}
-                style={{ gap: 8 }}
-                accessible
-                accessibilityLabel={
-                  total
-                    ? `${w}: ${rate} percent on time across ${total} tasks`
-                    : `${w}: no tasks yet`
-                }
-              >
-                <View style={s.rhythmHead}>
-                  <Text style={s.rhythmName}>
-                    {w} <Text style={s.muted}>{WINDOW_HOURS[w]}</Text>
+        <View>
+          <StackCard tone="now">
+            <Text style={s.streak}>{streak} in a row</Text>
+            <Text style={s.onCard}>
+              {streak ? 'finished on time' : 'Finish a task on time to start a streak'}
+            </Text>
+          </StackCard>
+          <StackCard tone="later" last>
+            <Text style={s.rowTitle}>
+              {best ? `You’re most on time in the ${best.toLowerCase()}` : 'On time by time of day'}
+            </Text>
+            <View style={s.windows}>
+              {TIME_WINDOWS.map((w) => (
+                <View key={w} style={{ flex: 1, gap: 2 }} accessible>
+                  <Text style={s.windowValue}>
+                    {by[w].total ? `${pct(by[w].onTime, by[w].total)}%` : '–'}
                   </Text>
-                  <Text style={s.rhythmValue}>{total ? `${rate}%` : 'No data'}</Text>
+                  <View style={s.windowName}>
+                    <View style={[s.windowDot, { backgroundColor: ringColor[w] }]} />
+                    <Text style={s.onCard}>{w}</Text>
+                  </View>
+                  <Text style={s.windowHours}>{WINDOW_HOURS[w]}</Text>
                 </View>
-                {/* One accent per chart: only the peak window gets it. */}
-                <Progress value={rate / 100} tone={w === best ? 'primary' : 'missed'} />
-                {w === best && <Text style={s.peak}>Peak focus</Text>}
-              </View>
-            );
-          })}
-          <Text style={s.muted}>
-            All time, by when each task was scheduled. Retries aren’t counted.
-          </Text>
-        </Card>
+              ))}
+            </View>
+          </StackCard>
+        </View>
 
         <Card>
           <Label>Preferences</Label>
@@ -185,51 +172,51 @@ export default function Profile() {
   );
 }
 
-function StreakDots({ logs }: { logs: AttemptLog[] }) {
-  const s = useStyles();
+const RING = { size: 232, width: 12, gap: 5 };
+
+/** Concentric progress rings, outermost first. `value` is 0..1. */
+function Rings({ rings }: { rings: { color: string; value: number }[] }) {
   const t = useTheme();
-  if (!logs.length) return <Text style={s.muted}>Your last 7 results will show here.</Text>;
+  const c = RING.size / 2;
   return (
-    <View
-      style={s.dots}
-      accessible
-      accessibilityLabel={`Last ${logs.length} results: ${logs.filter((l) => l.outcome === 'completed_on_time').length} on time`}
-    >
-      {logs.map((l) => (
-        <View
-          key={l.idempotency_key}
-          style={[
-            s.dotItem,
-            l.outcome === 'completed_on_time'
-              ? { backgroundColor: t.success, borderColor: t.success }
-              : l.outcome === 'completed_late'
-                ? { borderColor: t.success }
-                : { borderColor: t.inactive },
-          ]}
-        />
-      ))}
-    </View>
+    <Svg width={RING.size} height={RING.size}>
+      {rings.flatMap(({ color, value }, i) => {
+        const r = c - RING.width / 2 - i * (RING.width + RING.gap);
+        const length = 2 * Math.PI * r;
+        const ring = { cx: c, cy: c, r, fill: 'none', strokeWidth: RING.width };
+        return [
+          <Circle key={`${i}-track`} {...ring} stroke={t.inactive} />,
+          // A zero-length round stroke would still draw a dot.
+          value > 0 && (
+            <Circle
+              key={`${i}-value`}
+              {...ring}
+              stroke={color}
+              strokeLinecap="round"
+              strokeDasharray={[length * value, length]}
+              transform={`rotate(-90 ${c} ${c})`}
+            />
+          ),
+        ];
+      })}
+    </Svg>
   );
 }
 
 function Identity() {
   const s = useStyles();
   const user = useAuthUser();
-  const [name, setName] = useState('');
-  useEffect(() => {
-    if (backendReady) getMyName().then(setName, () => {});
-  }, [user?.id]);
-  const shown = name || (user && !user.is_anonymous ? (user.email?.split('@')[0] ?? 'You') : 'You');
+  const shown = useShownName();
   return (
-    <Card style={s.identity}>
-      <Avatar name={shown} size={52} />
+    <View style={s.identity}>
+      <Avatar name={shown} size={48} />
       <View style={{ flex: 1 }}>
         <Text style={s.idName}>{shown}</Text>
         <Text style={s.muted}>
           {!backendReady ? 'On this device' : user ? accountLabel(user) : 'Not signed in'}
         </Text>
       </View>
-    </Card>
+    </View>
   );
 }
 
@@ -344,29 +331,25 @@ function NameRow() {
 
 const useStyles = makeStyles((t) => ({
   screen: { flex: 1 },
-  content: { padding: 16, gap: 12, paddingBottom: 40 },
-  h1: { fontSize: 32, fontWeight: '600', color: t.text, marginTop: 12 },
-  muted: { fontSize: 13, color: t.muted },
+  content: { padding: 12, gap: 14, paddingBottom: 40 },
+  muted: { fontSize: 14, color: t.muted, ...tabular },
   error: { fontSize: 14, color: t.danger },
   identity: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  idName: { fontSize: 20, fontWeight: '600', color: t.text },
-  gaugeRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  gauge: { fontSize: 40, fontWeight: '500', color: t.text, ...tabular },
-  gaugeLabel: { fontSize: 15, fontWeight: '500', color: t.text },
-  columns: { flexDirection: 'row', gap: 12, marginTop: 4 },
-  column: { flex: 1, gap: 4 },
-  colValue: { fontSize: 24, fontWeight: '500', color: t.text, ...tabular },
-  colLabel: { fontSize: 13, color: t.muted, ...tabular },
-  streak: { fontSize: 32, fontWeight: '500', color: t.text, ...tabular },
-  streakUnit: { fontSize: 15, color: t.muted },
-  dots: { flexDirection: 'row', gap: 8 },
-  dotItem: { width: 16, height: 16, borderRadius: 8, borderWidth: 2 },
-  rhythmHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' },
-  rhythmName: { fontSize: 15, fontWeight: '500', color: t.text },
-  rhythmValue: { fontSize: 15, fontWeight: '500', color: t.text, ...tabular },
-  peak: { fontSize: 13, fontWeight: '500', color: t.primaryText },
+  idName: { fontSize: 18, fontWeight: '500', color: t.text },
+  rings: { alignItems: 'center', justifyContent: 'center', marginTop: 12 },
+  ringText: { position: 'absolute', alignItems: 'center' },
+  score: { fontSize: 44, letterSpacing: -1, color: t.text, ...tabular },
+  totals: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-around', gap: 8 },
+  total: { fontSize: 20, fontWeight: '500', color: t.text },
+  streak: { fontSize: 44, letterSpacing: -1, color: t.text, ...tabular },
+  onCard: { fontSize: 14, fontWeight: '500', color: t.text },
+  windows: { flexDirection: 'row', gap: 8 },
+  windowValue: { fontSize: 26, letterSpacing: -0.5, color: t.text, ...tabular },
+  windowName: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  windowDot: { width: 8, height: 8, borderRadius: 4 },
+  windowHours: { fontSize: 12, color: t.text, ...tabular },
   rowTitle: { fontSize: 15, fontWeight: '500', color: t.text },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  chip: { minHeight: 40, paddingVertical: 8 },
+  chip: { minHeight: 44 },
   notifRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
 }));

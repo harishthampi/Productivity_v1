@@ -10,7 +10,7 @@ import * as WebBrowser from 'expo-web-browser';
 import { useEffect, useState } from 'react';
 import { Platform } from 'react-native';
 import { resyncAllAlerts } from './notifications';
-import { forgetThisDevice } from './social';
+import { forgetThisDevice, getMyName } from './social';
 import { adoptForNewAccount, allTasks, setOnboarded, syncNow, wipeLocal } from './store';
 import { supabase } from './sync';
 
@@ -180,6 +180,16 @@ export function useAuthUser() {
     return () => data.subscription.unsubscribe();
   }, []);
   return user;
+}
+
+/** The name on the user's invites, else the start of their email, else "You". */
+export function useShownName() {
+  const user = useAuthUser();
+  const [name, setName] = useState('');
+  useEffect(() => {
+    if (user) getMyName().then(setName, () => {});
+  }, [user]);
+  return (user && name) || user?.email?.split('@')[0] || 'You';
 }
 
 export const accountLabel = (u: User) =>

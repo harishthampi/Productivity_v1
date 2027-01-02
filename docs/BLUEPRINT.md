@@ -17,7 +17,7 @@ The product and engineering rules for PulsePlan, corrected from the original "Vi
 | `approve_event_time_change` checks `expected_updated_at` | `approve_time_change` only accepts a time that is still proposed on that invite | A withdrawn or already handled proposal is refused |
 | Owner promotes a chosen bench member | `promote_next_bench` releases the next person in bench order | The order is set when the event is created |
 | Email code sign-in only, other providers later | Email code, Apple and Google, plus guest accounts | Already built |
-| Light palette only | Light and dark themes | Already built |
+| Light palette only | One dark theme with stacked gradient cards | The approved redesign |
 | Zod for payload validation | Database constraints and checks inside the functions | One place to enforce rules, and it cannot be bypassed |
 
 ## Product
@@ -31,7 +31,8 @@ An unanswered check-in counts as missed 60 minutes after it was due. Retries nei
 
 ## Design
 
-- Calm and non-punitive. Missed tasks are slate, never red. Red is only for destructive account actions.
+- Dark theme only. Card color shows urgency: orange needs you now, amber is next, brown is later, grey is finished. See [the redesign](superpowers/specs/2027-01-01-stacked-card-redesign-design.md).
+- Calm and non-punitive. Missed tasks are grey, never red. Red is only for destructive account actions.
 - Check-in and RSVP answers are one tap away.
 - Colors, radius and type helpers come from `mobile/src/theme.ts`. Use native `StyleSheet`.
 - Tabular numerals for times and percentages. Touch targets at least 44 px, primary buttons at least 48 px.
@@ -41,7 +42,7 @@ An unanswered check-in counts as missed 60 minutes after it was due. Retries nei
 
 Solo tasks work offline. Squads, events and invites need a connection, and the server decides.
 
-1. Every task change is saved on the phone and added to a queue in one write, then uploaded when possible.
+1. Every task change is saved on the phone and added to a queue in one write, then uploaded when possible. A check-in answer waits 10 seconds before uploading so it can be undone; leaving the app ends the wait.
 2. When the app opens or the connection returns, it uploads the queue and then downloads the account's tasks and logs.
 3. The newest edit wins, by `tasks.updated_at`. Unsent changes on the phone are never overwritten by a download.
 4. Deleting is final. The server keeps an emptied row (`deleted_at`) so other phones remove the task too. A task is never removed just because it is missing from a download.

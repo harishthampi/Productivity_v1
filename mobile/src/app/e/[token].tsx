@@ -93,9 +93,9 @@ export default function InviteLanding() {
 const useStyles = makeStyles((t) => ({
   pad: { padding: 24, gap: 8 },
   brandRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 24 },
-  brandMark: { width: 8, height: 8, borderRadius: 4, backgroundColor: t.primary },
+  brandMark: { width: 8, height: 8, borderRadius: 4, backgroundColor: t.accent },
   brand: { fontSize: 16, fontWeight: '600', color: t.text },
-  kicker: { fontSize: 15, fontWeight: '500', color: t.primaryText },
+  kicker: { fontSize: 15, fontWeight: '500', color: t.accent },
   title: { fontSize: 28, fontWeight: '600', color: t.text },
   sub: { fontSize: 16, color: t.muted },
 }));
