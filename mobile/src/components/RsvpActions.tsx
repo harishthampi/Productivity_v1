@@ -60,8 +60,8 @@ export function RsvpActions({
     status === 'invited' && !!keptTime && Date.parse(keptTime) === Date.parse(scheduledAt);
   const banner = kept
     ? {
-        title: `${host ?? 'The host'} kept ${formatTime(scheduledAt)}`,
-        detail: 'The time you asked for didn’t work out. Can you still make it?',
+        title: `${host ?? 'The host'} declined the new time`,
+        detail: `It’s still ${formatWhen(scheduledAt)}. Can you make it?`,
       }
     : answer;
 

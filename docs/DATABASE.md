@@ -40,7 +40,7 @@ Invite tokens work until 24 hours after `events.scheduled_at` (`invite_link_open
 - `claim_invite(p_token)` sets `invitee_user_id = auth.uid()` on a non-bench invite that is unclaimed (or already this user's) and returns the `event_id`. It fails for the event owner and for anyone after the first claimer. Sharing a link per invitee and letting the app claim it is how app users get linked to invites.
 - `approve_time_change(p_invite_id, p_time)` is owner-only, and `p_time` must be one of that invite's `proposed_times`. It moves `events.scheduled_at`, resets other `accepted` / `time_change_requested` invites to `invited` (so they re-confirm), and marks the requester `accepted`.
 - `promote_next_bench(p_event_id)` is owner-only. It turns the lowest-`sort_order` bench invite into `invited` / `primary` and returns its id.
-- Rejecting a proposal is a direct owner update: `rsvp_status = 'invited', proposed_times = '{}', kept_time = <the event's time>`. The guest sees "[host] kept 10:00 AM" while `kept_time` still equals `scheduled_at`.
+- Rejecting a proposal is a direct owner update: `rsvp_status = 'invited', proposed_times = '{}', kept_time = <the event's time>`. The guest sees "[host] declined the new time" while `kept_time` still equals `scheduled_at`.
 
 ## Account
 - `delete_my_account()` (`authenticated`) deletes the caller from `auth.users`. That cascades to their profile, tasks, logs, devices, squads and hosted events (with those events' invites). On other people's rows, `event_invites.invitee_user_id` and `squad_members.member_user_id` are set to null, so hosts keep the name they typed. Covered by `tests/account.test.mjs`.
