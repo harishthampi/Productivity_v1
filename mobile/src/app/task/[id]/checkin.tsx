@@ -7,7 +7,7 @@ import { DateTimeField } from '../../../components/DateTimeField';
 import { RoundButton, StackCard } from '../../../components/stack';
 import { Button, formatTime, formatWhen } from '../../../components/ui';
 import { sameDay } from '../../../core/day';
-import { computeStats, isTerminal, retryPresets } from '../../../core/tasks';
+import { computeStats, deriveStatus, isTerminal, retryPresets } from '../../../core/tasks';
 import { resolveTask, undoLastAnswer, useHeld, useStore } from '../../../lib/store';
 import { makeStyles, tabular } from '../../../theme';
 
@@ -24,7 +24,10 @@ export default function Checkin() {
   const task = useStore((st) => st.tasks.find((t) => t.id === id));
   const logs = useStore((st) => st.logs);
   const held = useHeld();
-  const [times] = useState(() => retryPresets(new Date()).map((p) => p.at));
+  const [opened] = useState(() => new Date());
+  const times = retryPresets(opened).map((p) => p.at);
+  // Opened by tapping a task that has started but isn't due for its check-in yet.
+  const [early] = useState(() => !!task && deriveStatus(task, opened) === 'reminded');
   const [picking, setPicking] = useState(false);
   const [custom, setCustom] = useState(() => new Date(Date.now() + 60 * 60_000));
   const [moved, setMoved] = useState(false);
@@ -56,7 +59,8 @@ export default function Checkin() {
       return (
         <View accessibilityLiveRegion="polite" style={{ gap: 12 }}>
           <Text style={s.title} accessibilityRole="header">
-            We’ll ask again {sameDay(at, new Date()) ? `at ${formatTime(at)}` : formatWhen(at)}
+            {early ? 'We’ll remind you' : 'We’ll ask again'}{' '}
+            {sameDay(at, new Date()) ? `at ${formatTime(at)}` : formatWhen(at)}
           </Text>
           <Text style={s.sub}>{task.title} stays open until then.</Text>
         </View>
@@ -65,10 +69,13 @@ export default function Checkin() {
     return (
       <>
         <Text style={s.title} accessibilityRole="header">
-          When should we ask again?
+          {early ? 'Do it later?' : 'When should we ask again?'}
         </Text>
         <Text style={s.sub}>
           {task.title}, {formatTime(task.scheduled_at)}
+          {early && task.checkin_due_at
+            ? `\nWe’ll check in at ${formatTime(task.checkin_due_at)}.`
+            : ''}
           {streak > 1 ? `\nYou’ve been on time ${streak} times in a row.` : ''}
         </Text>
         <View style={{ marginTop: 12 }}>
@@ -109,6 +116,11 @@ export default function Checkin() {
             )}
           </StackCard>
         </View>
+        <Button
+          label="Edit or delete task"
+          kind="ghost"
+          onPress={() => router.replace({ pathname: '/task/[id]/edit', params: { id } })}
+        />
       </>
     );
   };

@@ -105,6 +105,7 @@ export default function TodayHub() {
     const status = deriveStatus(t, now);
     const isDue = due.includes(t);
     const isRunning = status === 'reminded';
+    const started = isRunning || status === 'checkin_pending'; // past its start time: answer it, don't edit it
     const isNext = isToday && t === next;
     const tone: CardTone = terminal
       ? 'done'
@@ -125,7 +126,8 @@ export default function TodayHub() {
           ? formatTime(t.scheduled_at)
           : new Date(t.scheduled_at).toLocaleDateString([], { weekday: 'short', day: 'numeric' }) +
             `, ${formatTime(t.scheduled_at)}`,
-      isRunning && 'In progress',
+      isRunning &&
+        (t.checkin_due_at ? `check-in at ${formatTime(t.checkin_due_at)}` : 'in progress'),
       status === 'checkin_pending' && !isDue && 'Snoozed',
       !terminal && t.attempt_number > 1 && `Attempt ${t.attempt_number}`,
     ]
@@ -139,14 +141,10 @@ export default function TodayHub() {
             accessibilityRole={terminal ? 'text' : 'button'}
             accessibilityLabel={`${t.title}, ${meta}${t.priority_tier === 'focus' ? ', focus' : ''}`}
             accessibilityHint={
-              terminal
-                ? undefined
-                : status === 'checkin_pending'
-                  ? 'Opens the check-in'
-                  : 'Edits the task'
+              terminal ? undefined : started ? 'Opens the check-in' : 'Edits the task'
             }
             disabled={terminal}
-            onPress={() => (status === 'checkin_pending' ? openCheckin(t.id) : openEdit(t.id))}
+            onPress={() => (started ? openCheckin(t.id) : openEdit(t.id))}
             style={({ pressed }) => [s.head, pressed && { opacity: 0.7 }]}
           >
             <View style={s.iconDisc}>

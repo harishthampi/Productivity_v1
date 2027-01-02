@@ -73,6 +73,7 @@ export default function InviteLanding() {
             status={summary.rsvp_status}
             proposed={summary.proposed_times}
             scheduledAt={summary.scheduled_at}
+            host={summary.owner_display_name || undefined}
             onDone={() => void load()}
           />
         </View>

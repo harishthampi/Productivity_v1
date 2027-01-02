@@ -67,12 +67,12 @@ This master document contains the complete technical requirements, application f
 1. **Onboarding & Auth Screen:** Sign in (Apple, Google, Email/Magic Link), timezone confirmation, notification permission request, and default check-in window confirmation (`30 mins`).
 2. **Today Hub (Primary Home):** Week strip and a stack of task cards. A due check-in opens up with a countdown, **Yes, done**, **Not yet** and Snooze. `+` adds a task.
 3. **Add / Edit Task Sheet:** Fast input for task title, date/time picker, check-in delay selector (`15m`, `30m`, `60m`, `Off`), and priority toggle (`Focus` vs. `Standard`).
-4. **30-Minute Check-In & Retry Modal:** Triggered by check-in notification or tapping an awaiting task. Asks *"When should we ask again?"* with **In 1 hour**, **In 3 hours**, **Tomorrow** and **Another time**, plus **It's done** and **Mark as missed**.
+4. **30-Minute Check-In & Retry Modal:** Triggered by check-in notification or tapping a task that has started. Asks *"When should we ask again?"* with **In 1 hour**, **In 3 hours**, **Tomorrow** and **Another time**, plus **It's done** and **Mark as missed**.
 5. **Ask-again confirmation:** Shows the new time, with **Undo** for 10 seconds. (Replaced the celebration overlay.)
 6. **Plans & Squads Hub:** Days down the side with that day's plans (*hosting* and *invited*) beside them, and **Your squads** below.
 7. **Create Activity Screen:** Form for activity title, date/time, optional location, optional quorum/spot cap, and **Recipient Picker** (select a saved Squad, toggle Primary vs. Bench members, or pick contacts).
 8. **Event Detail & Negotiation Screen:** Shows event time/location, live RSVP roster (*Accepted*, *Declined*, *Time Change Requested*, *Bench*), owner controls to **Approve/Reject Proposed Time** or **Invite Next Bench Member**, and per-invitee share actions, plus **Text pending invites**: one pre-filled SMS per invitee with a phone number (the OS requires a tap on Send for each; links are per-person tokens, so no group text).
-9. **Web RSVP Landing Page (`/e/:inviteToken`):** Mobile-responsive web view for non-app recipients displaying event summary and 3 action buttons: **Accept**, **Decline**, **Request Time Change** (1–2 slot picker), followed by an app install/deep-link banner.
+9. **Web RSVP Landing Page (`/e/:inviteToken`):** Mobile-responsive web view for non-app recipients displaying event summary and 3 action buttons: **Accept**, **Decline**, **Request Time Change** (1–2 slot picker). Once answered it leads with the status (*You're going*, *You declined*, *Waiting for [host]*) and quieter options to change it. Followed by an app install/deep-link banner.
 10. **Profile & Reliability Screen:** On-time score inside three rings (morning, afternoon, evening), totals for the last 30 days, streak, and notification/account settings.
 
 ## 2.2 Core User Journeys

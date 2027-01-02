@@ -15,7 +15,7 @@ The repo is configured for release. The remaining steps need your Apple and Goog
 1. **EAS project:** `cd mobile && npx eas-cli@latest login && npx eas-cli@latest init`. This writes `extra.eas.projectId` into `app.json`, which also enables push.
 2. **Push credentials:** run `npx eas-cli@latest credentials`. For iOS, let EAS create the APNs key. For Android, upload the FCM V1 service-account JSON from Firebase.
 3. **Backend:** create a production Supabase project, run `npx supabase db push`, and turn on anonymous sign-ins. Set `EXPO_PUBLIC_SUPABASE_URL`, `EXPO_PUBLIC_SUPABASE_ANON_KEY` and `EXPO_PUBLIC_WEB_URL` as EAS environment variables (`npx eas-cli@latest env:create`).
-4. **Web RSVP page:** run `npx expo export --platform web` and deploy `dist/` to any static host, rewriting `/*` to `/index.html`. Use its URL as `EXPO_PUBLIC_WEB_URL`.
+4. **Web RSVP page:** run `npx expo export --platform web` and deploy `dist/` to any static host, rewriting `/*` to `/index.html`. Use its URL as `EXPO_PUBLIC_WEB_URL`. Currently hosted at `https://pulseplan-rsvp.netlify.app`: `npx netlify-cli deploy --prod --no-build --site pulseplan-rsvp --dir dist`.
 5. **Build:** `npx eas-cli@latest build --profile production --platform all`.
 6. **Beta:** `npx eas-cli@latest submit --platform ios` sends the build to TestFlight. `--platform android` sends it to Play Internal testing. For Android, create the app in Play Console first and upload the first build by hand.
 

@@ -1,16 +1,9 @@
 import { useState } from 'react';
-import { Text, View } from 'react-native';
+import { Platform, Text, View } from 'react-native';
 import { respond, type RsvpStatus } from '../lib/social';
 import { DateTimeField } from './DateTimeField';
-import { Button, formatWhen } from './ui';
-import { useTheme } from '../theme';
-
-const STATUS_TEXT: Partial<Record<RsvpStatus, string>> = {
-  invited: 'You haven’t answered yet.',
-  accepted: 'You’re going.',
-  declined: 'You declined.',
-  time_change_requested: 'You asked for a different time.',
-};
+import { Button, formatTime, formatWhen } from './ui';
+import { radius, useTheme } from '../theme';
 
 /** Accept / Decline / Request Time Change for one invite token. Used in the app and on the web page. */
 export function RsvpActions({
@@ -18,12 +11,14 @@ export function RsvpActions({
   status,
   proposed,
   scheduledAt,
+  host = 'the host',
   onDone,
 }: {
   token: string;
   status: RsvpStatus;
   proposed: string[];
   scheduledAt: string;
+  host?: string;
   onDone: () => void;
 }) {
   const t = useTheme();
@@ -47,25 +42,56 @@ export function RsvpActions({
     }
   };
 
+  const answers: Partial<Record<RsvpStatus, { title: string; detail?: string }>> = {
+    accepted: { title: 'You’re going' },
+    declined: { title: 'You declined' },
+    time_change_requested: {
+      title: `Waiting for ${host}`,
+      detail:
+        `You asked for ${proposed.map((p) => formatWhen(p)).join(' or ')}.` +
+        (Platform.OS === 'web' ? ' Refresh this page later to see the answer.' : ''),
+    },
+  };
+  const answer = answers[status];
+
   return (
     <View style={{ gap: 12 }}>
-      <Text style={{ fontSize: 16, color: t.muted }} accessibilityLiveRegion="polite">
-        {STATUS_TEXT[status]}
-        {status === 'time_change_requested' && proposed.length
-          ? ` (${proposed.map((p) => formatWhen(p)).join(' or ')})`
-          : ''}
-      </Text>
+      {!picking && answer && (
+        <View
+          accessibilityLiveRegion="polite"
+          style={{ gap: 4, padding: 16, borderRadius: radius, backgroundColor: t.card }}
+        >
+          <Text style={{ fontSize: 20, fontWeight: '500', color: t.text }}>{answer.title}</Text>
+          {!!answer.detail && <Text style={{ fontSize: 15, color: t.muted }}>{answer.detail}</Text>}
+        </View>
+      )}
       {!picking ? (
-        <>
-          <Button
-            label="Accept"
-            kind="primary"
-            selected={status === 'accepted'}
-            onPress={() => !busy && send('accepted')}
-          />
-          <Button label="Decline" onPress={() => !busy && send('declined')} />
-          <Button label="Request time change" onPress={() => setPicking(true)} />
-        </>
+        answer ? (
+          // Already answered: the status leads, and changing it is a quieter option.
+          <>
+            {status !== 'accepted' && (
+              <Button
+                label={
+                  status === 'declined'
+                    ? 'I can make it after all'
+                    : `${formatTime(scheduledAt)} works after all`
+                }
+                onPress={() => !busy && send('accepted')}
+              />
+            )}
+            <Button label="Ask for another time" onPress={() => setPicking(true)} />
+            {status !== 'declined' && (
+              <Button label="I can’t make it" onPress={() => !busy && send('declined')} />
+            )}
+          </>
+        ) : (
+          <>
+            <Text style={{ fontSize: 16, color: t.muted }}>You haven’t answered yet.</Text>
+            <Button label="Accept" kind="primary" onPress={() => !busy && send('accepted')} />
+            <Button label="Decline" onPress={() => !busy && send('declined')} />
+            <Button label="Request time change" onPress={() => setPicking(true)} />
+          </>
+        )
       ) : (
         <>
           <Text style={{ fontSize: 16, fontWeight: '600', color: t.text }}>Suggest 1–2 times</Text>
