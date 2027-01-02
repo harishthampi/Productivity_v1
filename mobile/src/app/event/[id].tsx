@@ -108,6 +108,7 @@ export default function EventDetail() {
               token={mine.invite_token}
               status={mine.rsvp_status}
               proposed={mine.proposed_times}
+              keptTime={mine.kept_time}
               scheduledAt={event.scheduled_at}
               onDone={refresh}
             />
@@ -213,7 +214,7 @@ export default function EventDetail() {
               <Button
                 label={`Keep ${formatTime(event.scheduled_at)}`}
                 kind="outline"
-                onPress={run(() => rejectTimeChange(i.id))}
+                onPress={run(() => rejectTimeChange(i.id, event.scheduled_at))}
                 style={s.grow}
               />
             </View>

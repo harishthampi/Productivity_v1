@@ -33,14 +33,14 @@ Source of truth: [`supabase/migrations/`](../supabase/migrations/). Tests: `npm 
 ## RPCs (callable by `anon` and `authenticated`)
 Invite tokens work until 24 hours after `events.scheduled_at` (`invite_link_open`). After that, these functions and `claim_invite` treat the token as unknown. Moving the event reopens it.
 
-- `get_invite_by_token(p_token)` returns `title, scheduled_at, event_timezone, location_text, owner_display_name, event_status, rsvp_status, proposed_times`. An unknown token or a `bench` token returns no row, which the client turns into a 404.
+- `get_invite_by_token(p_token)` returns `title, scheduled_at, event_timezone, location_text, owner_display_name, event_status, rsvp_status, proposed_times, kept_time`. An unknown token or a `bench` token returns no row, which the client turns into a 404.
 - `respond_to_invite(p_token, p_status, p_proposed_times default '{}')`. `p_status` must be `accepted`, `declined` or `time_change_requested` (the last needs 1–2 times). Works only on `active` events. Raises `P0002` when the invite is not found. Setting the same status twice is harmless. Accepting fails with `event is full` once `max_spots` people have accepted. The event row is locked during the check, so two people can't both take the last spot.
 
 ## Owner and app-user RPCs (`authenticated` only)
 - `claim_invite(p_token)` sets `invitee_user_id = auth.uid()` on a non-bench invite that is unclaimed (or already this user's) and returns the `event_id`. It fails for the event owner and for anyone after the first claimer. Sharing a link per invitee and letting the app claim it is how app users get linked to invites.
 - `approve_time_change(p_invite_id, p_time)` is owner-only, and `p_time` must be one of that invite's `proposed_times`. It moves `events.scheduled_at`, resets other `accepted` / `time_change_requested` invites to `invited` (so they re-confirm), and marks the requester `accepted`.
 - `promote_next_bench(p_event_id)` is owner-only. It turns the lowest-`sort_order` bench invite into `invited` / `primary` and returns its id.
-- Rejecting a proposal is a direct owner update: `rsvp_status = 'invited', proposed_times = '{}'`.
+- Rejecting a proposal is a direct owner update: `rsvp_status = 'invited', proposed_times = '{}', kept_time = <the event's time>`. The guest sees "[host] kept 10:00 AM" while `kept_time` still equals `scheduled_at`.
 
 ## Account
 - `delete_my_account()` (`authenticated`) deletes the caller from `auth.users`. That cascades to their profile, tasks, logs, devices, squads and hosted events (with those events' invites). On other people's rows, `event_invites.invitee_user_id` and `squad_members.member_user_id` are set to null, so hosts keep the name they typed. Covered by `tests/account.test.mjs`.

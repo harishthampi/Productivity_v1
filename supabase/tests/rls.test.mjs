@@ -127,7 +127,7 @@ test('invitees cannot write invites or events directly', async () => {
 test('TC-06: token RPC returns only the safe summary; bad/bench tokens return nothing', async () => {
   const [summary] = await rows(null, `select * from get_invite_by_token($1)`, [friendToken]);
   assert.deepEqual(Object.keys(summary).sort(), [
-    'event_status', 'event_timezone', 'location_text', 'owner_display_name',
+    'event_status', 'event_timezone', 'kept_time', 'location_text', 'owner_display_name',
     'proposed_times', 'rsvp_status', 'scheduled_at', 'title',
   ]);
   assert.equal(summary.owner_display_name, 'Owner');

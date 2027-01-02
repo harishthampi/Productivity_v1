@@ -162,7 +162,7 @@ Event Completes (or 4 players accept)
   - `task_attempt_logs` (`id`, `task_id`, `user_id`, `attempt_number`, `scheduled_at`, `checkin_prompted_at`, `resolved_at`, `outcome`, `retry_target_at`, `idempotency_key`)
   - `squads` (`id`, `owner_id`, `name`, `created_at`) & `squad_members` (`id`, `squad_id`, `member_user_id`, `display_name`, `contact_ref`, `default_tier`)
   - `events` (`id`, `owner_id`, `title`, `description`, `location_text`, `scheduled_at`, `event_timezone`, `min_accepted_quorum`, `max_spots`, `status`, `created_at`)
-  - `event_invites` (`id`, `event_id`, `invitee_user_id`, `invitee_display_name`, `invitee_contact_ref`, `invite_token`, `tier`, `rsvp_status`, `proposed_times`, `responded_at`)
+  - `event_invites` (`id`, `event_id`, `invitee_user_id`, `invitee_display_name`, `invitee_contact_ref`, `invite_token`, `tier`, `rsvp_status`, `proposed_times`, `kept_time`, `responded_at`)
   - `user_devices` (`id`, `user_id`, `platform`, `push_token`, `notifications_granted`, `last_seen_at`)
 - [x] **1.3 Auth & RLS Policies:** Configure authentication and write strict RLS policies ensuring solo tasks/logs and squads are owner-only, while `event_invites` are scoped strictly to the event owner or matching invitee/token.
 

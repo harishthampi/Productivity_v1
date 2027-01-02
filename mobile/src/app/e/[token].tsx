@@ -72,6 +72,7 @@ export default function InviteLanding() {
             token={token}
             status={summary.rsvp_status}
             proposed={summary.proposed_times}
+            keptTime={summary.kept_time}
             scheduledAt={summary.scheduled_at}
             host={summary.owner_display_name || undefined}
             onDone={() => void load()}

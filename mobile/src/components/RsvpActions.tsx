@@ -10,13 +10,15 @@ export function RsvpActions({
   token,
   status,
   proposed,
+  keptTime,
   scheduledAt,
-  host = 'the host',
+  host,
   onDone,
 }: {
   token: string;
   status: RsvpStatus;
   proposed: string[];
+  keptTime: string | null;
   scheduledAt: string;
   host?: string;
   onDone: () => void;
@@ -46,23 +48,32 @@ export function RsvpActions({
     accepted: { title: 'You’re going' },
     declined: { title: 'You declined' },
     time_change_requested: {
-      title: `Waiting for ${host}`,
+      title: `Waiting for ${host ?? 'the host'}`,
       detail:
         `You asked for ${proposed.map((p) => formatWhen(p)).join(' or ')}.` +
         (Platform.OS === 'web' ? ' Refresh this page later to see the answer.' : ''),
     },
   };
   const answer = answers[status];
+  // The host turned down a time request, and the event is still at the time they kept.
+  const kept =
+    status === 'invited' && !!keptTime && Date.parse(keptTime) === Date.parse(scheduledAt);
+  const banner = kept
+    ? {
+        title: `${host ?? 'The host'} kept ${formatTime(scheduledAt)}`,
+        detail: 'The time you asked for didn’t work out. Can you still make it?',
+      }
+    : answer;
 
   return (
     <View style={{ gap: 12 }}>
-      {!picking && answer && (
+      {!picking && banner && (
         <View
           accessibilityLiveRegion="polite"
           style={{ gap: 4, padding: 16, borderRadius: radius, backgroundColor: t.card }}
         >
-          <Text style={{ fontSize: 20, fontWeight: '500', color: t.text }}>{answer.title}</Text>
-          {!!answer.detail && <Text style={{ fontSize: 15, color: t.muted }}>{answer.detail}</Text>}
+          <Text style={{ fontSize: 20, fontWeight: '500', color: t.text }}>{banner.title}</Text>
+          {!!banner.detail && <Text style={{ fontSize: 15, color: t.muted }}>{banner.detail}</Text>}
         </View>
       )}
       {!picking ? (
@@ -86,7 +97,9 @@ export function RsvpActions({
           </>
         ) : (
           <>
-            <Text style={{ fontSize: 16, color: t.muted }}>You haven’t answered yet.</Text>
+            {!kept && (
+              <Text style={{ fontSize: 16, color: t.muted }}>You haven’t answered yet.</Text>
+            )}
             <Button label="Accept" kind="primary" onPress={() => !busy && send('accepted')} />
             <Button label="Decline" onPress={() => !busy && send('declined')} />
             <Button label="Request time change" onPress={() => setPicking(true)} />

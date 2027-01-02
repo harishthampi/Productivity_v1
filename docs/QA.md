@@ -15,7 +15,7 @@ npx eas-cli@latest build --profile development --platform all   # install the re
 npx expo start --dev-client
 ```
 
-Backend: a Supabase project with both migrations applied (`npx supabase db push`) and anonymous sign-ins on, plus `mobile/.env` filled in.
+Backend: a Supabase project with all migrations applied (`npx supabase db push`) and anonymous sign-ins on, plus `mobile/.env` filled in.
 
 ## Feature matrix
 

@@ -125,6 +125,21 @@ test('TC-07 approve time change moves event, re-asks others, notifies invitees',
   assert.match(moved[0].body, /11:00 AM/); // 16:00Z shown in America/Toronto
 });
 
+test('a turned-down time request tells only that guest which time was kept', async () => {
+  const { eventId, inv } = await makeEvent();
+  await rows(null, `select respond_to_invite($1, 'time_change_requested', array['2099-11-22T16:00Z']::timestamptz[])`, [inv[0].invite_token]);
+  const keep = (uid) =>
+    rows(uid, `update event_invites set rsvp_status = 'invited', proposed_times = '{}',
+      kept_time = (select scheduled_at from events where id = $2) where id = $1 returning id`, [inv[0].id, eventId]);
+  assert.equal((await keep(P1)).length, 0); // only the owner can
+  assert.equal((await keep(OWNER)).length, 1);
+  const see = async (i) => (await rows(null, `select * from get_invite_by_token($1)`, [inv[i].invite_token]))[0];
+  const mine = await see(0);
+  assert.equal(mine.rsvp_status, 'invited');
+  assert.equal(mine.kept_time.getTime(), mine.scheduled_at.getTime());
+  assert.equal((await see(1)).kept_time, null);
+});
+
 test('TC-08 decline prompts owner about bench; promote releases bench #1 in order', async () => {
   const { eventId, inv } = await makeEvent();
   await rows(null, `select respond_to_invite($1, 'declined')`, [inv[0].invite_token]);

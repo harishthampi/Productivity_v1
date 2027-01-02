@@ -38,6 +38,7 @@ export type Invite = {
   tier: InviteTier;
   rsvp_status: RsvpStatus;
   proposed_times: string[];
+  kept_time: string | null; // the time the owner kept after turning down a request
   sort_order: number;
 };
 export type InviteSummary = {
@@ -49,6 +50,7 @@ export type InviteSummary = {
   event_status: Event['status'];
   rsvp_status: RsvpStatus;
   proposed_times: string[];
+  kept_time: string | null; // the time the owner kept after turning down a request
 };
 
 export const backendReady = !!supabase;
@@ -223,11 +225,11 @@ export async function getEvent(id: string) {
 export const approveTimeChange = async (inviteId: string, time: string) =>
   unwrap(await db().rpc('approve_time_change', { p_invite_id: inviteId, p_time: time }));
 
-export const rejectTimeChange = async (inviteId: string) =>
+export const rejectTimeChange = async (inviteId: string, keptTime: string) =>
   unwrap(
     await db()
       .from('event_invites')
-      .update({ rsvp_status: 'invited', proposed_times: [] })
+      .update({ rsvp_status: 'invited', proposed_times: [], kept_time: keptTime })
       .eq('id', inviteId),
   );
 
